@@ -9,6 +9,13 @@ Verified on: Arch Linux, AMD Radeon RX 7900 XTX (gfx1100), system ROCm 10.1,
 X11 session. The torch 2.7.1/2.8.0 `+rocm6.3` wheels work against the newer
 system ROCm without changing any system package.
 
+Verified end to end on that machine: clean install of all six runtimes, GPU
+detection and matmul self-test in Help ▸ Check System, GUI launch under X11,
+CLI `check`, and real inference — YOLO + OSNet person tracking over a full
+clip, and the Sapiens2 1B keypoint stage (`exmr_preprocess`) running on the
+AMD device. The two ROCm-specific bugs found during that verification are
+recorded below and fixed on this branch.
+
 ## Install
 
 ```sh
@@ -50,6 +57,33 @@ git fetch origin && git merge origin/main   # then ./install.sh
 `tools/amd_lock.py` re-derives the AMD lock when the Linux lock or
 `mocap/runtime_registry.py` changes (it also audits the pinned PyTorch-index
 wheels and records any broken RECORD entries, which `verify_runtime.py` honors).
+
+## ROCm-specific bugs found and fixed on this branch
+
+Both were hit while verifying real inference on the RX 7900 XTX and are fixed
+here. They do not affect NVIDIA or Windows.
+
+- **Broken wheel RECORD metadata.** PyTorch repackages some `+rocm6.3` wheels
+  after their `RECORD` file is written: HIP libraries are re-linked (hash/size
+  drift) and soname symlinks such as `libamdhip64.so.6` are dropped from the
+  archive while remaining listed. The wheels work, but strict verification
+  failed on `triton/_C/libproton.so`. `tools/amd_lock.py` now audits each
+  pinned PyTorch-index wheel against its own RECORD and records the affected
+  paths as `record_exceptions`; `installer/verify_runtime.py` skips exactly
+  those for that dist (the archive itself is still sha256-verified). The torch
+  and torchvision wheels audited clean.
+
+- **Sapiens2 UDP decoder segfault on RDNA 3.** Sapiens2's heatmap decoder runs
+  a batched double-precision matmul, which segfaults inside the hipBLAS Tensile
+  placeholder library on gfx1100 (`rocblas_dgemm_strided_batched` → SEGV). The
+  product is a 2×2 by 2×1 and is exact as dot products, so
+  `third_party/ExMR/exmr/preprocessing/keypoints/sapiens2.py` computes it that
+  way. Verified bit-identical to the original after the FP32 cast; CUDA is
+  unchanged.
+
+- **FFmpeg frame extraction.** FFmpeg 8+ removed the legacy `-vsync` option
+  (current distros ship FFmpeg 9), so `exmr_preprocess` failed before inference
+  on them. It now uses `-fps_mode passthrough`, matching the other video code.
 
 ## Known limitations
 
