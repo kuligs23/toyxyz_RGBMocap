@@ -220,6 +220,12 @@ def _decode_udp(encoded, codec):
     hessian = torch.stack((dxx, dxy, dxy, dyy), dim=-1).reshape(batch, channels, 2, 2)
     eye = torch.eye(2, device=encoded.device, dtype=torch.float64)
     inverse = torch.linalg.inv(hessian.to(torch.float64) + np.finfo(np.float32).eps * eye)
-    correction = (inverse @ derivative.to(torch.float64)).squeeze(-1).to(torch.float32)
+    # The batched FP64 matmul below segfaults in the hipBLAS Tensile placeholder
+    # library on RDNA 3 (gfx1100) with the pinned rocm6.3 wheels; a 2x2 by 2x1
+    # product is exact as dot products, so no GEMM is needed and the result after
+    # the FP32 cast is unchanged.
+    direction = derivative.to(torch.float64).squeeze(-1)
+    correction = torch.stack((inverse[..., 0, 0] * direction[..., 0] + inverse[..., 0, 1] * direction[..., 1],
+                              inverse[..., 1, 0] * direction[..., 0] + inverse[..., 1, 1] * direction[..., 1]), dim=-1).to(torch.float32)
     keypoints.sub_(correction)
     return keypoints.cpu().numpy(), scores.cpu().numpy()
