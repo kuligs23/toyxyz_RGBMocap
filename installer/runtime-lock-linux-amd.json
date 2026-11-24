@@ -533,7 +533,8 @@
           "filename": "pytorch_lightning-2.3.0-py3-none-any.whl",
           "url": "https://files.pythonhosted.org/packages/ef/fc/2128d18c7a92ef4d7398e955ac56959e34b6c7f5f8771e89e55612e70820/pytorch_lightning-2.3.0-py3-none-any.whl",
           "sha256": "b8eec361f4342ca628d0d8e6985511c9515435e4db62c5e982bb1c53a5a5140a",
-          "bytes": 812208
+          "bytes": 812208,
+          "record_exceptions": []
         },
         {
           "name": "pytorch-triton-rocm",
@@ -541,7 +542,25 @@
           "filename": "pytorch_triton_rocm-3.3.1-cp310-cp310-linux_x86_64.whl",
           "url": "https://download-r2.pytorch.org/whl/pytorch_triton_rocm-3.3.1-cp310-cp310-linux_x86_64.whl",
           "sha256": "d54db030d74dcd0df1d166f4d6a63c0a59310297af4a57cbe867dea6e82fb07b",
-          "bytes": 254154617
+          "bytes": 254154617,
+          "record_exceptions": [
+            "triton/_C/libproton.so",
+            "triton/_C/libtriton.so",
+            "triton/backends/amd/lib/libamd_comgr.so.2",
+            "triton/backends/amd/lib/libamdhip64.so",
+            "triton/backends/amd/lib/libamdhip64.so.6",
+            "triton/backends/amd/lib/libdrm.so",
+            "triton/backends/amd/lib/libdrm.so.2",
+            "triton/backends/amd/lib/libdrm_amdgpu.so",
+            "triton/backends/amd/lib/libdrm_amdgpu.so.1",
+            "triton/backends/amd/lib/libelf.so.1",
+            "triton/backends/amd/lib/libhsa-runtime64.so",
+            "triton/backends/amd/lib/libhsa-runtime64.so.1",
+            "triton/backends/amd/lib/libnuma.so.1",
+            "triton/backends/amd/lib/librocprofiler-register.so.0",
+            "triton/backends/amd/lib/libtinfo.so.6",
+            "triton/backends/amd/llvm/bin/ld.lld"
+          ]
         },
         {
           "name": "pytz",
@@ -1229,7 +1248,8 @@
           "filename": "pytorch_lightning-2.6.6-py3-none-any.whl",
           "url": "https://files.pythonhosted.org/packages/4f/cf/ba8e4cc1b982ff6dc6f9fdef0e4074605438b82640f6270888a10e7e42c3/pytorch_lightning-2.6.6-py3-none-any.whl",
           "sha256": "71f95c7b22f25c4f91cc659e1734bcdc6c69c8b66543f2ed2d78dbe29ce2f167",
-          "bytes": 853045
+          "bytes": 853045,
+          "record_exceptions": []
         },
         {
           "name": "pyyaml",
@@ -2015,7 +2035,8 @@
           "filename": "pytorch_lightning-2.6.6-py3-none-any.whl",
           "url": "https://files.pythonhosted.org/packages/4f/cf/ba8e4cc1b982ff6dc6f9fdef0e4074605438b82640f6270888a10e7e42c3/pytorch_lightning-2.6.6-py3-none-any.whl",
           "sha256": "71f95c7b22f25c4f91cc659e1734bcdc6c69c8b66543f2ed2d78dbe29ce2f167",
-          "bytes": 853045
+          "bytes": 853045,
+          "record_exceptions": []
         },
         {
           "name": "pytorch-triton-rocm",
@@ -2023,7 +2044,25 @@
           "filename": "pytorch_triton_rocm-3.4.0-cp312-cp312-linux_x86_64.whl",
           "url": "https://download-r2.pytorch.org/whl/pytorch_triton_rocm-3.4.0-cp312-cp312-linux_x86_64.whl",
           "sha256": "7afe951b9fc38f1a5b3a7b98bebbaa092bf51e6192b699b4fade9b1ad6fc9c2c",
-          "bytes": 258696952
+          "bytes": 258696952,
+          "record_exceptions": [
+            "triton/_C/libproton.so",
+            "triton/_C/libtriton.so",
+            "triton/backends/amd/lib/libamd_comgr.so.3",
+            "triton/backends/amd/lib/libamdhip64.so",
+            "triton/backends/amd/lib/libamdhip64.so.6",
+            "triton/backends/amd/lib/libdrm.so",
+            "triton/backends/amd/lib/libdrm.so.2",
+            "triton/backends/amd/lib/libdrm_amdgpu.so",
+            "triton/backends/amd/lib/libdrm_amdgpu.so.1",
+            "triton/backends/amd/lib/libelf.so.1",
+            "triton/backends/amd/lib/libhsa-runtime64.so",
+            "triton/backends/amd/lib/libhsa-runtime64.so.1",
+            "triton/backends/amd/lib/libnuma.so.1",
+            "triton/backends/amd/lib/librocprofiler-register.so.0",
+            "triton/backends/amd/lib/libtinfo.so.6",
+            "triton/backends/amd/llvm/bin/ld.lld"
+          ]
         },
         {
           "name": "pyturbojpeg",
@@ -2253,5 +2292,5 @@
   "all_runtimes": true,
   "models_included": false,
   "registry_sha256": "cfbfa07ab4bb3b946239c076dd380f646881bdee2e64a211686558eba72fab92",
-  "id": "296b8729f05b59013993f608a7a79b45ff45954327e6cddce2471a1d151328d5"
+  "id": "8261a1fd56554511916e056c7ced461f48c576f3cb244a756c8c415fedf55f7e"
 }

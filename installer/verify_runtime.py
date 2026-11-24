@@ -15,7 +15,12 @@ for p in group['packages']:
     dist=distributions.get(p['name'])
     if dist is None or dist.version!=p['version']: raise RuntimeError('Missing/wrong package: '+p['name'])
     if not dist.files: raise RuntimeError('Missing RECORD: '+p['name'])
+    # PyTorch repackages some wheels after RECORD is written (re-linked HIP libraries,
+    # dropped soname links): the pinned archive is sha256-verified at download, so skip
+    # exactly the recorded exceptions for that dist and keep every other entry strict.
+    exceptions={str(e) for e in (p.get('record_exceptions') or ())}
     for entry in dist.files:
+        if str(entry) in exceptions: continue
         path=Path(dist.locate_file(entry)).resolve()
         # Pruned development products and scripts outside site-packages are not
         # shipped; everything used as package code/data retains wheel hashes.

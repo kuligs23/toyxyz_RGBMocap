@@ -9,7 +9,7 @@ with HTTP range requests, so the free-space estimate reflects the real installed
 installed. Uncompressed-size lookups are cached under .setup/wheel-size-cache.json for re-runs.
 """
 from __future__ import annotations
-import argparse, hashlib, json, re, sys, urllib.parse
+import argparse, base64, hashlib, json, re, shutil, sys, urllib.parse, urllib.request, zipfile
 from email.parser import HeaderParser
 from pathlib import Path
 from packaging.requirements import Requirement
@@ -61,6 +61,40 @@ def fetch_wheel(name, version, python):
     return linux_lock.linux_wheel(name, version, python)
 
 
+def record_exceptions(row):
+    """Wheel paths whose RECORD entry does not match the pinned archive itself.
+
+    PyTorch repackages some wheels after RECORD is written (re-linked HIP libraries,
+    dropped soname links). The archive sha256 stays pinned and verified at download, so
+    runtime verification skips exactly these recorded paths for that dist.
+    """
+    filename, url, digest, size = row
+    folder = ROOT / '.setup/downloads' / digest
+    dest = folder / filename
+    if not (dest.is_file() and dest.stat().st_size == size and hashlib.sha256(dest.read_bytes()).hexdigest() == digest):
+        folder.mkdir(parents=True, exist_ok=True)
+        partial = dest.with_name(dest.name + '.partial')
+        with urllib.request.urlopen(urllib.request.Request(url, headers=linux_lock.HEADERS), timeout=900) as response, partial.open('wb') as out:
+            shutil.copyfileobj(response, out, 4 * 1024**2)
+        if hashlib.sha256(partial.read_bytes()).hexdigest() != digest:
+            raise RuntimeError('ROCm wheel download hash mismatch: ' + filename)
+        partial.replace(dest)
+    exceptions = set()
+    with zipfile.ZipFile(dest) as wheel:
+        record = next(n for n in wheel.namelist() if n.endswith('.dist-info/RECORD'))
+        for line in wheel.read(record).decode('utf-8').splitlines():
+            if not line: continue
+            path, hash_value, size_text = line.rsplit(',', 2)
+            path = path.strip('"')
+            if not hash_value or path.endswith('RECORD'): continue
+            try: data = wheel.read(path)
+            except KeyError: exceptions.add(path); continue
+            algo, expected = hash_value.split('=')
+            actual = base64.urlsafe_b64encode(getattr(hashlib, algo)(data).digest()).rstrip(b'=').decode()
+            if actual != expected or (size_text and int(size_text) != len(data)): exceptions.add(path)
+    return sorted(exceptions)
+
+
 def load_size_cache():
     if SIZE_CACHE.is_file():
         return json.loads(SIZE_CACHE.read_text(encoding='utf-8'))
@@ -102,7 +136,11 @@ def convert_group(group):
         else:
             size, requires = inspect_wheel(row[1], row[3])
             cache_wheel(cache, row, size, requires)
-        packages.append(entry(name, version, row)); installed += size
+        item = entry(name, version, row)
+        if canonicalize_name(name).startswith('pytorch-'):
+            # Audited against the pinned archive; empty when RECORD is self-consistent.
+            item['record_exceptions'] = record_exceptions(row)
+        packages.append(item); installed += size
         print(f"  {group['key']}: {row[0]} ({size / 1024**2:.0f} MiB installed)", flush=True)
         # Only the replaced wheels changed their requirement sets; the rest of the group is
         # already complete from the Linux derivation.
