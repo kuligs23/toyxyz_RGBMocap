@@ -8,6 +8,11 @@ FlowHMR and GVHMR, native motion correction, source export and optional Track
 Face. The optional PEAR, MAMMA, PromptHMR, GEM-X, SAM 3.1 and Unreal Live Link
 sender setups use Windows tooling.
 
+**AMD GPU (ROCm)?** This `linux-amd-rocm` branch installs rocm6.3 torch wheels
+instead of CUDA builds; see [Linux with an AMD GPU](LINUX_AMD.md). The rest of
+this guide applies unchanged, except the NVIDIA driver requirement is replaced
+by a working ROCm stack (auto-detected from `/opt/rocm`, `rocm-smi` or `hipcc`).
+
 ## Requirements
 
 Use x86-64 Linux with a compatible NVIDIA driver for CUDA 12.8, OpenGL 4.3 or

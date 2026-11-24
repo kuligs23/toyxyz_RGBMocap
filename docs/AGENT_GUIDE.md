@@ -17,7 +17,7 @@ GUI dependencies into model workers or change their numerical defaults.
 - In a writable checkout, run `install.cmd` once. It sets up separate pinned profiles for ExMR, FlowHMR and GVHMR and their supported add-ons, PEAR support over the shared runtime, Blender 4.5, FFmpeg and the prebuilt native motion-correction module. It does not install only the selected model's runtime or obtain AI weights/body data. Downloading and disk space are required. Models are obtained separately. Optional MAMMA, PromptHMR and GEM-X have separate setup commands.
 - Run `RGBMoCap.cmd`. Keep its command window open; launch errors, processing messages and app Console output are also sent there, but long messages can be truncated and a saturated output queue can drop messages. Within the GUI, **Help > Check System** checks the system.
 - On Windows 11, Smart App Control in **On** mode can block the unsigned app-local Python at setup or launch. Check the blocked filename and CodeIntegrity events **3077** and **3089**. See the [installation troubleshooting guide](USER_GUIDE.md#smart-app-control-on-windows-11).
-- For Linux, use the [Linux installation guide](LINUX.md). If the AppImage
+- For Linux, use the [Linux installation guide](LINUX.md); for AMD GPUs (ROCm), see [Linux with an AMD GPU](LINUX_AMD.md). If the AppImage
   stops at native motion correction build, check CMake 3.24 or newer and the
   C++17 compiler in the user's launch environment. The published preview
   compiles this module on first launch. Have the user retry the AppImage and
