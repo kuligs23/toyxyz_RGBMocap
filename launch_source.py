@@ -16,3 +16,4 @@ with app_lock(root):
     activate(root,'gui')
     from app import main
     raise SystemExit(main())
+

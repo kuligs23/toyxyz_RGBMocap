@@ -15,13 +15,15 @@ def configure(root):
 
 
 def verify(root):
+    # Lock paths are platform-specific; the registry selects them.
+    from mocap.runtime_registry import INSTALL_COMMAND, LOCK, SUPPORT_LOCK
     if (root/'.setup/git-sync.pending').exists():
-        raise RuntimeError('Update was not completed. Run install.cmd to repair before launching.')
+        raise RuntimeError('Update was not completed. Run ' + INSTALL_COMMAND + ' to repair before launching.')
     try:
         state = json.loads((root/'.setup/git-runtime-state.json').read_text(encoding='utf8'))
-        for key, path in [('lock_sha256', 'installer/runtime-lock.json'), ('registry_sha256', 'mocap/runtime_registry.py'),
-                          ('support_sha256', 'installer/git-support-lock.json'), ('assets_sha256', 'installer/external-assets.json')]:
+        for key, path in [('lock_sha256', LOCK), ('registry_sha256', 'mocap/runtime_registry.py'),
+                          ('support_sha256', SUPPORT_LOCK), ('assets_sha256', 'installer/external-assets.json')]:
             if state[key] != hashlib.sha256((root/path).read_bytes()).hexdigest():
                 raise ValueError('Installed dependencies do not match this source version.')
     except (OSError, KeyError, ValueError) as error:
-        raise RuntimeError('Run install.cmd before launching: ' + str(error)) from None
+        raise RuntimeError('Run ' + INSTALL_COMMAND + ' before launching: ' + str(error)) from None
