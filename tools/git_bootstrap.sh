@@ -6,7 +6,18 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 rgbmocap_require_posix_install "$root"
 setup="$root/.setup"
 resources="$setup/bootstrap-git"
+# Select the runtime lock by GPU flavor, mirroring mocap/runtime_registry.py:
+# RGB_MOCAP_GPU=amd|nvidia wins; otherwise ROCm is auto-detected from the system.
 lock="$root/installer/runtime-lock-linux.json"
+rgbmocap_gpu="${RGB_MOCAP_GPU:-}"
+case "$(printf '%s' "$rgbmocap_gpu" | tr '[:upper:]' '[:lower:]')" in
+    amd|rocm) lock="$root/installer/runtime-lock-linux-amd.json" ;;
+    nvidia|cuda) : ;;
+    '') if [ -d /opt/rocm ] || command -v rocm-smi >/dev/null 2>&1 || command -v hipcc >/dev/null 2>&1; then
+             lock="$root/installer/runtime-lock-linux-amd.json"
+         fi ;;
+    *) echo "Unsupported RGB_MOCAP_GPU '$rgbmocap_gpu'; expected amd or nvidia." >&2; exit 1 ;;
+esac
 mkdir -p "$resources"
 field() { sed -n 's/^ *"'"$1"'": *"\([^"]*\)".*/\1/p' "$lock" | head -n 1; }
 uv_version=$(field uv_version)

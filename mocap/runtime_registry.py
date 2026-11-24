@@ -8,18 +8,46 @@ import json
 import os
 from pathlib import Path
 
+WINDOWS = os.name == 'nt'
+
+def _gpu_flavor():
+    """Torch wheel flavor for this checkout: 'cuda' or 'rocm'.
+
+    RGB_MOCAP_GPU=amd|nvidia (or rocm|cuda) wins; otherwise ROCm is auto-detected on
+    Linux from the system installation, and CUDA remains the default everywhere else.
+    """
+    forced = os.environ.get('RGB_MOCAP_GPU', '').strip().lower()
+    if forced in {'amd', 'rocm'}:
+        return 'rocm'
+    if forced in {'nvidia', 'cuda'}:
+        return 'cuda'
+    if WINDOWS:
+        return 'cuda'
+    import shutil
+    if Path('/opt/rocm').is_dir() or shutil.which('rocm-smi') is not None or shutil.which('hipcc') is not None:
+        return 'rocm'
+    return 'cuda'
+
+GPU_FLAVOR = _gpu_flavor()
+ROCM = (not WINDOWS) and GPU_FLAVOR == 'rocm'
+TORCH_SUFFIX = '+rocm6.3' if ROCM else '+cu128'
+
 PROFILES = {
-    'shared': dict(folder='runtime', dev='.venv', base=None, python='3.10.22', packages={'torch':'2.7.1+cu128','numpy':'1.23.5','scipy':'1.14.1','timm':'0.9.12'}),
-    'gui': dict(folder='runtime_gui', dev='.venv', base='shared', python='3.10.22', packages={'torch':'2.7.1+cu128','numpy':'1.23.5','scipy':'1.14.1','timm':'0.9.12'}),
-    'flow': dict(folder='runtime_flow', dev='.venv-flow', base='shared', python='3.10.22', packages={'torch':'2.7.1+cu128','numpy':'1.26.4','scipy':'1.15.3','timm':'1.0.30'}),
-    'hand': dict(folder='runtime_hand', dev='.venv-hand', base='shared', python='3.10.22', packages={'torch':'2.7.1+cu128','numpy':'1.23.5','timm':'0.9.12','ultralytics':'8.3.80'}),
-    'htd': dict(folder='runtime_htd', dev='.venv-htd', base='shared', python='3.10.22', packages={'torch':'2.7.1+cu128','numpy':'1.23.5','timm':'1.0.12'}),
-    'exmr': dict(folder='runtime_exmr', dev='.venv-exmr', base=None, python='3.12.10', packages={'torch':'2.8.0+cu128','numpy':'2.3.5','scipy':'1.15.2','timm':'0.9.12'}),
+    'shared': dict(folder='runtime', dev='.venv', base=None, python='3.10.22', packages={'torch':'2.7.1'+TORCH_SUFFIX,'numpy':'1.23.5','scipy':'1.14.1','timm':'0.9.12'}),
+    'gui': dict(folder='runtime_gui', dev='.venv', base='shared', python='3.10.22', packages={'torch':'2.7.1'+TORCH_SUFFIX,'numpy':'1.23.5','scipy':'1.14.1','timm':'0.9.12'}),
+    'flow': dict(folder='runtime_flow', dev='.venv-flow', base='shared', python='3.10.22', packages={'torch':'2.7.1'+TORCH_SUFFIX,'numpy':'1.26.4','scipy':'1.15.3','timm':'1.0.30'}),
+    'hand': dict(folder='runtime_hand', dev='.venv-hand', base='shared', python='3.10.22', packages={'torch':'2.7.1'+TORCH_SUFFIX,'numpy':'1.23.5','timm':'0.9.12','ultralytics':'8.3.80'}),
+    'htd': dict(folder='runtime_htd', dev='.venv-htd', base='shared', python='3.10.22', packages={'torch':'2.7.1'+TORCH_SUFFIX,'numpy':'1.23.5','timm':'1.0.12'}),
+    'exmr': dict(folder='runtime_exmr', dev='.venv-exmr', base=None, python='3.12.10', packages={'torch':'2.8.0'+TORCH_SUFFIX,'numpy':'2.3.5','scipy':'1.15.2','timm':'0.9.12'}),
 }
 
-WINDOWS = os.name == 'nt'
 # Every platform pins the same package versions; only the wheel files differ.
-LOCK = 'installer/runtime-lock.json' if WINDOWS else 'installer/runtime-lock-linux.json'
+if WINDOWS:
+    LOCK = 'installer/runtime-lock.json'
+elif ROCM:
+    LOCK = 'installer/runtime-lock-linux-amd.json'
+else:
+    LOCK = 'installer/runtime-lock-linux.json'
 SUPPORT_LOCK = 'installer/git-support-lock.json' if WINDOWS else 'installer/git-support-lock-linux.json'
 INSTALL_COMMAND = 'install.cmd' if WINDOWS else './install.sh'
 
