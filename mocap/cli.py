@@ -13,7 +13,7 @@ from .motion_tools import MOTION_TOOLS, RESULTS
 from .paths import ROOT
 
 COMMAND_SCHEMA = 1
-OFFLINE_MODELS = tuple(key for key, tool in MOTION_TOOLS.items() if not tool.live)
+OFFLINE_MODELS = tuple(key for key in MOTION_TOOLS if key != "vidihand2")
 
 
 def correction_flags(parser):
@@ -23,7 +23,7 @@ def correction_flags(parser):
     floor.add_argument('--floor', type=float, help='Manual floor in metres.')
     floor.add_argument('--auto-floor', action='store_true')
     parser.add_argument('--pelvis-offset', type=float)
-    for option in ('--foot-lock', '--hand-lock'):
+    for option in ('--foot-lock', '--hand-lock', '--body-contact'):
         parser.add_argument(option, action=argparse.BooleanOptionalAction)
     parser.add_argument('--compute', choices=('auto', 'low_memory'))
 
@@ -46,6 +46,7 @@ def parser():
     rec.add_argument('--start', type=float)
     rec.add_argument('--end', type=float)
     rec.add_argument('--camera', choices=('static', 'moving'))
+    rec.add_argument('--gravity', choices=('spec', 'geocalib'), help='PromptHMR world vertical estimator.')
     rec.add_argument('--smoothing', action=argparse.BooleanOptionalAction)
     rec.add_argument('--correction', action=argparse.BooleanOptionalAction)
     rec.add_argument('--rife', action=argparse.BooleanOptionalAction)
@@ -64,6 +65,8 @@ def parser():
     rec.add_argument('--active-camera', type=int, help='Initial MAMMA camera number (1-based).')
     rec.add_argument('--camera-interval', type=int, choices=(-1, 0, 1, 2, 5, 10, 30),
                      help='FlowHMR camera sampling interval in frames (-1 static, 0 auto).')
+    rec.add_argument('--vggt-opt', action=argparse.BooleanOptionalAction,
+                     help='Use lower-memory VGGT-Omega for FlowHMR or MAMMA automatic cameras (on by default).')
     for option in ('--fast-sam', '--hamer', '--htd', '--footmr', '--handflow'):
         rec.add_argument(option, action=argparse.BooleanOptionalAction)
     camera_refinement_flag(rec, 'Save the background camera refinement preference (FlowHMR / ExMR).')
@@ -146,7 +149,11 @@ def format_output(result, machine):
 
 
 def main(argv=None):
-    args = parser().parse_args(argv)
+    commands = parser()
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == 'pear':
+        commands.error('PEAR live tracking moved to RGB MoCap Live: https://github.com/toyxyz/rgbmocap_live')
+    args = commands.parse_args(argv)
     from tools.session_lock import app_lock
     from tools.source_launch import verify
 
@@ -155,7 +162,6 @@ def main(argv=None):
         read_only = (args.command in {'open','check'} or args.command == 'project' and args.project_action == 'inspect'
                      or args.command == 'models' and args.action == 'list'
                      or args.command == 'face' and args.action == 'inspect'
-                     or args.command == 'pear' and args.list_devices
                      or args.command == 'contacts' and args.action == 'list')
         mutates = not read_only and not getattr(args, 'dry_run', False)
         with app_lock(ROOT) if mutates else nullcontext():

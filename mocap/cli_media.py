@@ -34,6 +34,13 @@ def character(args, report):
         raise ValueError('Choose a new FBX, GLB or VMD in an existing directory.')
     if fmt == 'vmd' and asset.suffix.lower() != '.pmx':
         raise ValueError('VMD export requires a PMX character.')
+    placement = args.vmd_placement
+    root_bone = args.vmd_root_bone
+    if fmt != 'vmd':
+        if placement is not None:
+            raise ValueError('--vmd-placement requires VMD output.')
+        if root_bone is not None:
+            raise ValueError('--vmd-root-bone requires VMD output.')
     kind = selected_kind(take, args.result)
     if selected_export(take, kind) is None:
         raise ValueError('Prepare the selected source motion before retargeting.')
@@ -60,7 +67,8 @@ def character(args, report):
             result = json.loads((animation / 'complete.json').read_text(encoding='utf-8'))
             process(dict(mode='export', output=str(work), animation=str(animation), takes=result['takes'],
                          files=[str(temporary)], source_name=person['name'], format=fmt,
-                         include_mesh=not args.no_mesh))
+                         include_mesh=not args.no_mesh, vmd_placement=placement or 'original',
+                         vmd_root_bone=root_bone or 'root'))
         publish_output(temporary, target, replace=False)
     finally:
         temporary.unlink(missing_ok=True)
@@ -120,8 +128,9 @@ def stream_take(path, result, root, stack):
         for field in ('asset_file','frames_file'):
             if Path(receipt[field]).name != receipt[field]:
                 raise ValueError('Invalid stream artifact name.')
+        from .export_options import recorded_auto_floor
         with np.load(path / receipt['asset_file'], allow_pickle=False) as asset:
-            rig = StreamRig.mixamo(receipt['names'], asset)
+            rig = StreamRig.mixamo(receipt['names'], asset, recorded_auto_floor(path, result))
         source = path / receipt['frames_file']
     frames = np.load(source, mmap_mode='r', allow_pickle=False)
     stack.callback(frames._mmap.close)
@@ -134,6 +143,7 @@ def stream_take(path, result, root, stack):
 
 def stream(args, report):
     from .bone_stream import BoneStream, PORT
+    from .unreal_bake import BakeFace, BakeTake
     from .cli_workflows import select_takes, selected_kind
     from .motion_tools import selected_export
 
@@ -151,7 +161,11 @@ def stream(args, report):
         from .face_data import FaceArchive
         from .face_neutral import expression_values
         archive = FaceArchive(root)
-        filtered = {ident: expression_values(archive, archive.index[ident], smooth=True) for ident in archive.ids}
+        values = archive.values.copy()
+        for slot in range(len(archive.ids)):
+            values[slot] = expression_values(archive, slot, smooth=True)
+        values.setflags(write=False)
+        archive.values = values
     with ExitStack() as stack:
         takes = []
         for _, path, person in rows:
@@ -191,7 +205,7 @@ def stream(args, report):
             if wait > 0:
                 time.sleep(wait)
             now = first+(ticks % total)/fps
-            actors, faces = {}, {}
+            actors, faces, bake_takes = {}, {}, {}
             received |= sender.connected
             for path, person, state, rig, frames, transform in takes:
                 frame = math.floor((now-state['start'])*state['fps'] + 1e-6)
@@ -200,13 +214,18 @@ def stream(args, report):
                 ident = person['id']
                 key = keys[ident]
                 actors[key] = (key, person['name'], rig, frame, frames[frame].copy(), transform)
-                if archive is not None and ident in filtered:
+                if args.target == 'unreal':
+                    bake_face = (BakeFace(archive, ident, float(state['start']), float(state['fps']))
+                                 if archive is not None and ident in archive.index else None)
+                    bake_takes[key] = BakeTake(Path(frames.filename), len(frames), state['fps'],
+                                               rig, transform, bake_face)
+                if archive is not None and ident in archive.index:
                     slot, sample, source = archive.resolve(path, frame, person=ident, state=state)
                     if sample >= 0:
-                        faces[key] = dict(values=filtered[ident][sample].tolist(), sample=sample,
+                        faces[key] = dict(values=archive.values[slot,sample].tolist(), sample=sample,
                                           source_frame=source, tracked=bool(archive.valid[slot,source]))
             if args.target == 'unreal':
-                sender.publish(tuple(actors.values()), faces=faces)
+                sender.publish(tuple(actors.values()), faces=faces, takes=bake_takes)
             else:
                 sender.publish(tuple(actors.values()), tuple(keys.values()))
                 from queue import Empty
@@ -224,101 +243,6 @@ def stream(args, report):
         received |= sender.connected
     return {'target': args.target, 'frames': ticks, 'connection_seen': received,
             'people': list(keys)}
-
-
-def pear(args, report):
-    from .models import missing
-    from .pear.session import Session
-    from .pear_runtime import configuration
-
-    if not 1 <= args.count <= 1000 or args.frame < 1 or (args.camera_device is not None and args.camera_device < 0):
-        raise ValueError('Choose a positive 1-based frame, 1–1000 samples and a nonnegative camera device.')
-    if args.list_devices:
-        from PySide6.QtCore import QCoreApplication
-        from .pear_ui import CameraScan
-        application = QCoreApplication.instance() or QCoreApplication([])
-        scanner = CameraScan()
-        scanner.run()
-        return {'devices': [{'index': i, 'name': device['name']} for i, device in enumerate(scanner.devices)]}
-    configuration()
-    if models := missing('pear_assets'):
-        raise ValueError('Prepare PEAR models: ' + ', '.join(model.name for model in models))
-    paths = [path.resolve(strict=True) for path in (args.video or [])]
-    path = str(paths[0]) if paths else None
-    if args.calibration is not None and len(paths) < 2:
-        raise ValueError('Camera alignment requires the original synchronized video inputs.')
-    multi = {}
-    if len(paths) > 1:
-        from .mamma_inputs import common_media, video_paths
-        from .result_artifacts import file_stat
-        from .video import probe
-        paths = video_paths(paths)
-        sources = [dict(id=p.stem, path=str(p), metadata=probe(p), file_stamp=file_stat(p)) for p in paths]
-        timing = common_media(sources)
-        rotations = [0.]*len(sources)
-        stamps = [[s['path'], s['file_stamp']] for s in sources]
-        identity = sha256(json.dumps([stamps, rotations, None], sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
-        calibration = args.calibration.resolve(strict=True) if args.calibration else None
-        if calibration and calibration.is_file():
-            if calibration.name != 'cameras.json':
-                raise ValueError('Choose a PEAR alignment directory or its cameras.json.')
-            calibration = calibration.parent
-        if args.frame-1+args.count > timing['frames']:
-            raise ValueError('The requested samples exceed the common video range.')
-        multi = dict(sources=sources, signature=identity, rotations=rotations, preview=0,
-                     fps=timing['fps'], duration=timing['duration'],
-                     calibration=str(calibration) if calibration else None)
-    if not path:
-        from PySide6.QtCore import QCoreApplication
-        from .pear_ui import CameraScan
-        application = QCoreApplication.instance() or QCoreApplication([])
-        scanner = CameraScan()
-        scanner.run()
-        if not 0 <= args.camera_device < len(scanner.devices):
-            raise ValueError('No camera with that device index. Run pear --list-devices.')
-        camera = scanner.devices[args.camera_device]
-    else:
-        camera = None
-    from .resource_safety import ENV, load
-    os.environ[ENV] = '1' if load() else '0'
-    session = Session()
-    processed = []
-    try:
-        for i in range(args.count):
-            if path or i == 0:
-                frame = args.frame - 1 + i
-                session.submit(dict(mode='video' if path else 'camera', generation=1, request=i+1,
-                                    path=path, camera=camera, frame=frame, timeline_frame=frame,
-                                    pair_video=args.count>1, smoothing=not args.no_smoothing,
-                                    smoothing_strength=50., resolution=720, **multi))
-            deadline = time.monotonic() + 100
-            while time.monotonic() < deadline:
-                _, packet = session.poll()
-                pressure = session.guard.check()
-                if pressure:
-                    raise RuntimeError(pressure)
-                if not packet:
-                    time.sleep(.03)
-                    continue
-                meta, arrays = packet
-                if meta['type'] == 'error':
-                    raise RuntimeError(meta['text'])
-                if meta['type'] in {'frame','missing'}:
-                    sample = dict(frame=meta['frame']+1, tracked=meta['type']=='frame',
-                                  joints=arrays['joints'].tolist() if 'joints' in arrays else None)
-                    if 'views' in meta:
-                        sample.update(views=meta['views'], available_views=meta['available_views'],
-                                      aligned=meta['aligned'])
-                    processed.append(sample)
-                    break
-                if meta.get('text'):
-                    report(meta['text'])
-            else:
-                raise RuntimeError('PEAR did not deliver a frame before timeout.')
-    finally:
-        session.close()
-        session.process.wait(timeout=7)
-    return {'mode': 'video' if path else 'camera', 'frames': processed}
 
 
 def reference(args, report):

@@ -7,9 +7,11 @@ from .theme import set_appearance_style
 from PySide6.QtCore import Qt, QSize, QThread, Signal
 from PySide6.QtGui import QImage, QPixmap, QIcon
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QGridLayout,QScrollArea,QToolButton,
-    QComboBox,QLabel,QPushButton,QFileDialog,QSizePolicy,QSpinBox,QDoubleSpinBox)
+    QComboBox,QLabel,QPushButton,QFileDialog,QSizePolicy,QSpinBox,QDoubleSpinBox,QCheckBox)
 from .mamma_inputs import video_paths, common_media, read_calibration, match_calibration, resolved_entries
 from .ui_refresh import batch_readiness
+from .video import probe
+from .vggt_camera_opt import DEFAULT_ENABLED, HELP, LABEL, enabled as vggt_opt_enabled
 
 
 def saved_camera_preview(root, project, state, entry):
@@ -24,7 +26,10 @@ def saved_camera_preview(root, project, state, entry):
             return path, saved['first']
     path = Path(entry['path'])
     if path.is_file():
-        return path, state['start'] * state['fps']
+        offset=state.get('mamma_clock_start',0.)
+        if 'mamma_clock_start' in state:
+            offset-=entry['metadata'].get('seek_offset',0.)
+        return path, (state['start']+offset) * state['fps']
     return None, 0
 
 
@@ -84,7 +89,8 @@ class InputInspector(QThread):
                             im=cv2.resize(im,(max(1,round(w*scale)),max(1,round(h*scale))))
                             im=cv2.cvtColor(im,cv2.COLOR_BGR2RGB)
                             image=QImage(im.data,im.shape[1],im.shape[0],im.strides[0],QImage.Format_RGB888).copy()
-                            result.append((dict(id=path.stem,path=str(path),**({'file_stamp':[path.stat().st_size,path.stat().st_mtime_ns]} if kind=='pear_videos' else {}),metadata=dict(width=w,height=h,fps=fps,frames=frames,duration=frames/fps)),image))
+                            metadata=probe(path,include_seek_offset=True,timeout=8.)
+                            result.append((dict(id=path.stem,path=str(path),metadata=metadata),image))
                         finally:cap.release()
                     if not self.obsolete(kind,token):common_media([e for e,image in result])
                 if not self.obsolete(kind,token):self.finished_input.emit(kind,token,result)
@@ -126,6 +132,11 @@ class MammaWorkspace:
         self.mamma_camera_mode.setToolTip('VGGT-Omega estimates fixed-camera placement. GeoCalib estimates background vertical direction before MAMMA 3D fitting. Manual uses your calibration without automatic gravity changes.')
         self.mamma_camera_mode.currentIndexChanged.connect(self.mamma_settings_changed)
         box.addWidget(self.mamma_camera_mode)
+        self.mamma_vggt_opt=QCheckBox(LABEL)
+        self.mamma_vggt_opt.setChecked(DEFAULT_ENABLED)
+        self.mamma_vggt_opt.setToolTip(HELP)
+        self.mamma_vggt_opt.toggled.connect(self.mamma_settings_changed)
+        box.addWidget(self.mamma_vggt_opt)
         self.mamma_camera_import=QPushButton('Import Camera Data...')
         self.mamma_camera_import.setToolTip('Load JSON or MAMMA YAML calibration for these videos. Camera names must match filenames without extensions; use original image sizes and metres. See docs/MAMMA.md for the format and docs/samples/mamma-camera-example.json for a synthetic example.')
         self.mamma_camera_import.clicked.connect(self.choose_mamma_calibration);box.addWidget(self.mamma_camera_import)
@@ -229,6 +240,7 @@ class MammaWorkspace:
             self.restore_correction_options({});self.active_result=self.selected_result()
             self.mamma_calibration=None;self.mamma_camera_mode.blockSignals(True)
             self.mamma_camera_mode.setCurrentIndex(0);self.mamma_camera_mode.blockSignals(False)
+            self.mamma_vggt_opt.setChecked(DEFAULT_ENABLED)
         self.mamma_inputs=entries
         if not restore:
             self.apply_default_settings()
@@ -286,6 +298,8 @@ class MammaWorkspace:
         if not 0<=index<len(self.mamma_inputs) or (index==self.mamma_active_camera and not refresh):return
         entry=self.mamma_inputs[index]
         path=Path(entry['path']);first=0
+        if self.project is None:
+            first=(self.info.get('clock_start',0.)-entry['metadata'].get('seek_offset',0.))*self.info['fps']
         if self.project is not None:
             from .project_storage import manifest
             state=manifest(self.project)
@@ -325,6 +339,7 @@ class MammaWorkspace:
         entries=resolved_entries(root,saved.get('mamma_inputs',[]))
         if not entries:return
         options=state.get('mamma_options',{})
+        options={**options,'vggt_opt':vggt_opt_enabled(options)}
         import copy
         self._mamma_committed_options=copy.deepcopy(options)
         thumbnail_paths=tuple(saved_camera_preview(root,project,state,entry)[0] for entry in entries)
@@ -359,9 +374,13 @@ class MammaWorkspace:
             # A single-view model must never show camera 3 while processing
             # the primary camera 1. This is display switching, not inference.
             self.stop_playback();self._mamma_primary_opening=True;self.video_readable=False
-            self.video_view.open(Path(self.mamma_inputs[0]['path']),timeline_fps=self.info['fps'])
+            primary=self.mamma_inputs[0]
+            offset=self.info.get('clock_start',0.)-primary['metadata'].get('seek_offset',0.)
+            self.source_offset,self.source_end=offset,offset+self.info['duration']
+            self.video_view.open(Path(primary['path']),timeline_fps=self.info['fps'],timeline_start=offset*self.info['fps'])
         elif model=='mamma' and previous!='mamma' and self.mamma_inputs and self.project is None:
-            oldfps=self.info['fps'];start,end=self.processing_range();frame=self.source_offset+self.slider.value()/oldfps
+            oldfps=self.info['fps'];start,end=self.processing_range();frame=self.slider.value()/oldfps
+            start,end=start-self.source_offset,end-self.source_offset
             self.info=common_media(self.mamma_inputs);self.source_offset=0.;self.source_end=self.info['duration']
             self.slider.set_media(30.);self.slider.setRange(0,self.info['frames']-1)
             self.slider.set_clip(round(start*30),round(end*30));self.slider.setValue(round(frame*30))
@@ -375,11 +394,13 @@ class MammaWorkspace:
             self.status.setText('Checking camera calibration...')
 
     def mamma_options(self):
-        return dict(camera_mode=self.mamma_camera_mode.currentData(),calibration=self.mamma_calibration,people=self.mamma_people.value(),height_m=self.mamma_height.value())
+        return dict(camera_mode=self.mamma_camera_mode.currentData(),calibration=self.mamma_calibration,
+                    people=self.mamma_people.value(),height_m=self.mamma_height.value(),vggt_opt=self.mamma_vggt_opt.isChecked())
 
     def restore_mamma_options(self,options):
         if not isinstance(options,dict) or options.get('camera_mode','vggt') not in {'vggt','manual'}:
             raise ValueError('Invalid saved MAMMA camera settings.')
+        opted=vggt_opt_enabled(options)
         people=options.get('people',0);height=options.get('height_m',1.7)
         if isinstance(people,bool) or not isinstance(people,int) or not 0<=people<=8:
             raise ValueError('Invalid saved MAMMA person count.')
@@ -396,6 +417,9 @@ class MammaWorkspace:
         self.mamma_camera_mode.blockSignals(True)
         self.mamma_camera_mode.setCurrentIndex(max(0,self.mamma_camera_mode.findData(options.get('camera_mode','vggt'))))
         self.mamma_camera_mode.blockSignals(False)
+        self.mamma_vggt_opt.blockSignals(True)
+        self.mamma_vggt_opt.setChecked(opted)
+        self.mamma_vggt_opt.blockSignals(False)
         self.mamma_settings_changed()
 
     def mamma_settings_changed(self,*_):
@@ -412,6 +436,7 @@ class MammaWorkspace:
         self.mamma_camera_note.setVisible(manual)
         self.mamma_camera_import.setEnabled(not self.busy)
         self.mamma_camera_mode.setEnabled(not self.busy)
+        self.mamma_vggt_opt.setEnabled(not self.busy and not manual)
         self.mamma_height.setEnabled(not self.busy and not manual)
         self.mamma_people.setEnabled(not self.busy)
         if hasattr(self,'readiness'):self.update_readiness()
@@ -484,6 +509,7 @@ class MammaWorkspace:
                 self.run_button.setEnabled(False)
             self.mamma_camera_import.setEnabled(not self.busy)
             self.mamma_camera_mode.setEnabled(not self.busy)
+            self.mamma_vggt_opt.setEnabled(not self.busy and self.mamma_camera_mode.currentData()!='manual')
         else:
             self.run_button.setToolTip('Create 3D motion for checked people in the trimmed video range using the selected model.')
         if self.mamma_pending:

@@ -1,5 +1,205 @@
 # Source package validation
 
+Historical PEAR results below describe earlier versions. For current real-time tracking, use [RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
+
+## Video trim bounds and source audio
+
+- Windows checks covered MP4 and MKV with audio extending past the video,
+  a video track with a delayed start, and an MP4 with variable frame timing.
+  The selected first and last source images were checked in prepared clips.
+- MAMMA prepared the same common trim for two video tracks with different
+  start times and frame rates. The Qt timeline restored the saved trim and
+  exported a 19-frame preview with source audio.
+- A delayed-start clip also ran through FlowHMR GPU inference and BVH export.
+  The selected interval produced all 36 frames at 30 fps. RIFE converted the
+  2-second 24 fps fixtures to 60 frames without extending their video tails.
+
+## Original FPS on Windows
+
+Prepared and exported these saved reconstructions with the release candidate.
+The FBX retargeting check imported a target rig in Blender 4.5, baked the
+motion and re-imported the exported character. Blender bundles were reopened
+to check frame ranges and rates, including a MAMMA bundle with three cameras.
+
+| Model | Motion rates checked | Export | Retarget and stream payload |
+| --- | --- | --- | --- |
+| ExMR | 30 and 119.88 fps | FBX, BVH, Blender | Passed |
+| FlowHMR | 30 and 119.88 fps | FBX, BVH, Blender | Passed |
+| PromptHMR | 30 and 59.94 fps | FBX, BVH, Blender | Passed |
+| GVHMR | 30 fps | FBX, BVH, Blender | Passed |
+| MAMMA | 30 fps shared timeline | FBX, BVH, Blender, whole-scene Blender | Passed |
+| GEM-X | 30 fps | FBX, BVH, Blender | Passed with the Native77 rig |
+| ViDiHand2 | 30 fps | FBX | — |
+
+- GPU reconstructions checked ExMR and FlowHMR at 30, 59.94 and 119.88 fps and
+  PromptHMR at 30 and 59.94 fps. At 59.94 fps, the ExMR SimpleVO and FlowHMR
+  VGGT camera trajectories covered the full take. PromptHMR Moving Camera
+  published all 96 camera frames at 60 fps for a two-person take. A one-second
+  fixed shot run in Moving Camera mode provided too few usable SLAM keyframes.
+- The Blender streaming add-on received live poses for the 119.88 fps
+  FlowHMR take and baked all 126 samples. The UE 5.8 sender and its Bake
+  endpoint returned all 126 samples at `120000/1001` fps. The legacy prebuilt
+  sender also installed and started through the current Windows setup route.
+- The Movie Clip controls fit at 1100, 1440 and 1920 window widths at UI
+  scales of 100%, 125%, 150% and 200%. The 3D viewport refresh cap was tested
+  independently of the motion clock.
+
+## Manual camera adjustment in shared scenes
+
+- The Windows editor exercised camera Apply, Cancel and Reset with one- and
+  two-person ExMR scenes and a two-person FlowHMR scene. The standard
+  single-take ExMR editor still opened its camera controls. The rigid transform
+  preserved relative actor placement, and the saved inference files retained
+  their timestamps.
+- ExMR and FlowHMR recalculated contacts for both actors against one adjusted
+  floor. GVHMR coverage used a synthetic shared-camera fixture to check
+  projection, floor invalidation and Reset.
+- Blender 4.5 reopened a combined two-person export with one camera and two
+  armatures. The checks also covered BVH, FBX character export, character
+  import and retarget, and the stream pose payload. A regression test verifies
+  that Reset blocks export of outdated corrected character motion.
+
+### Character floor alignment after a camera edit
+
+- On a saved 285-frame FlowHMR scene with two PMX characters, maximum sole
+  height error during active contacts fell from 169.3 to 1.48 mm and from
+  146.3 to 1.06 mm. The adjusted scene floor was the reference for both
+  measurements.
+- With correction enabled, Apply and Reset rebuilt both existing character
+  animations. Retargeting after camera adjustment matched the automatic
+  rebuild. With correction disabled, Reset preserved existing character
+  bakes and a manual retarget produced equal poses. Prepare Preview retained
+  the saved camera adjustment, and inference file timestamps matched before
+  and after the test. The final run exported FBX and VMD successfully.
+- The ExMR check reused both 443-frame SMPL-X takes in an adjusted scene.
+  Source joint positions matched the shared transform, and both takes
+  retargeted to a Mixamo rig with fixed bone lengths.
+
+## Body Contact roll comparison
+
+Ran two 30 fps FlowHMR takes through the Windows correction and preview
+paths with Foot and Hand on. Each comparison reused the same saved
+reconstruction, floor and Normal preset. The measurements are the deepest
+mesh point below the correction floor in each take.
+
+| Take | Frames | Maximum penetration, earlier → head and shoulder clearance | Frames with over 3 cm penetration |
+| --- | ---: | ---: | ---: |
+| Side-view forward-roll tutorial | 367 | 21.0 → 5.5 cm | 88 → 29 |
+| Front-view mat rolls | 404 | 39.3 → 21.9 cm | 80 → 73 |
+
+Existing hand and foot intervals and locked poses matched in the paired
+runs. The second take still had 21.3 cm of head penetration at 9.03 s.
+The maximum frame-to-frame change in the added Body Contact root offset
+increased from 1.6 to 3.2 cm in the side view and fell from 5.2 to 2.5 cm
+in the front view. Shoulder candidates appeared in both clips. Each
+remained more than 2.5 cm from the floor after correction. The desktop
+preview was checked for the red head marker and floor disc at frame 272
+in the second take.
+
+### Editable Body tracks and viewport labels
+
+- The Windows workspace shows the first two body tracks on expand in the
+  default layout. The hand and foot tracks stay visible. The checks cover
+  independent track edits, automatic reset, undo and redo, and contact labels
+  on active points in single- and two-person views.
+- The saved FlowHMR roll retained automatic left-foot timing while the right
+  foot and head were suppressed and a left-knee interval was set. The edit
+  blocked stale corrected export. Applying correction rebuilt a current BVH.
+- A saved 90-frame ExMR take applied a right-knee interval and suppressed
+  head contact. Both model checks reused the original motion tensors.
+
+## Clavicle retargeting and motion export round trips
+
+- Re-baked a 1,675-frame FlowHMR take to PMX, Mixamo and VRM targets in
+  Blender 4.5. At frame 233, the PMX A-pose target changed from 43–45 to
+  15–16 degrees below horizontal. The Warrok T-pose clavicle angles
+  matched its previous bake throughout the clip.
+- A 294-frame GEM-X Native77 take was re-baked to the same A- and T-pose
+  targets. The old shoulder-direction errors of about 15–18 degrees
+  at the median fell below 0.01 degrees at each tested frame.
+- Round trips in Blender covered source FBX (A/T and Maya compatibility),
+  Generic and Biped BVH, and portable Blender bundles. Character FBX
+  covered PMX and Mixamo with and without meshes, plus VRM with a mesh.
+  VMD Root and Center modes were reimported through MMD Tools. Sampled
+  shoulder and arm angles in the FlowHMR round trips agreed within 0.01 degrees.
+- Also reimported Native77 FBX, BVH and Blender, and ViDiHand2 FBX with
+  300 frames and keyed wrists. Unreal 5.8.4 imported skinned Manny and
+  Quinn plus Native77-to-Manny FBX using Legacy and Interchange. Legacy
+  also imported the animation-only files onto the respective skeletons.
+
+## BVH sole and automatic floor alignment
+
+- Exported 64 combinations from a 999-frame FlowHMR take and a 326-frame ExMR
+  take. Covered automatic and manual zero floors, Generic and Biped profiles,
+  symmetric rest, a leading T-pose and horizontal origin placement.
+- Blender 4.5 reimport matched the expected poses within 0.032 mm at sampled
+  frames and subframes. Contact-frame ankle height relative to the rest
+  reference (10th percentile) differed from FBX by 0.20 mm for FlowHMR and
+  0.79 mm for ExMR.
+- All 64 local exporter outputs matched the Blender-tested files byte for byte.
+  Also checked eight exports through the Windows CLI, matching both profiles
+  and floor modes. Policy checks used simulated shared scene transforms and
+  checked that an in-flight correction receipt change blocked publication.
+  Biped files were reimported in Blender. 3ds Max import remains unverified.
+
+## Automatic floor alignment for FBX and streaming
+
+- Rebuilt prepared FBX references for existing FlowHMR and ExMR takes at
+  opposite automatic floor heights. Generic, symmetrical Generic and Manny FBX
+  were checked against the same takes corrected at explicit Y=0. The source
+  animation and shared scene placement remain recorded in the project.
+  After Blender reimport, sampled bone positions differed by at most 0.12 mm
+  from the explicit-zero outputs. The 999-frame PMX skeleton FBX roundtrip
+  measured at most 0.35 mm for the animated body and its dependent bones.
+- Tested the automatic-height scenario with Manny and Quinn in Blender and
+  in UE 5.7.4 Legacy and Interchange. Verified native UE 5.8.4 Live Link
+  reception and the Blender add-on with the same reference transforms and a
+  single outgoing translation. PMX character retargeting and VMD reimport
+  were checked across a 999-frame take.
+- Contact is still approximate after retargeting to a different foot geometry.
+  In the measured FlowHMR → Manny and ExMR → Quinn clips, the median locked
+  sole remained roughly 3 mm and 6 mm below the floor respectively for both
+  automatic-aligned and explicit-zero output.
+
+## RGB MoCap Live separation
+
+- On Windows with an RTX 5090, ran ExMR, FlowHMR, GVHMR, PromptHMR and
+  GEM-X on a 72-frame video segment. MAMMA processed four synchronized cameras
+  with manual calibration over 63 frames and automatic VGGT-Omega and GeoCalib
+  calibration over 93 frames. FlowHMR also processed a 24 fps source with RIFE
+  interpolation to 30 fps and VGGT-Ω OPT in Low Memory mode.
+- All six models produced FBX, BVH and retargeted character animation.
+  Blender 4.5 opened or imported 28 results, including Blender bundles, UE5 Quinn
+  FBX and a Live Link reference rig. Verified the 16-frame desktop preview,
+  project Copy/reopen, a 72-frame face CSV and real face-smoothing parity with
+  the previous implementation.
+- Confirmed changing poses over the Blender stream for all six models and baked
+  72 frames with the Blender receiver. A native Unreal Engine 5.8.4 listener
+  received the animated body skeleton, reference subject and 52 face curves
+  through built-in Live Link. The Unreal check measured data reception.
+- Ran `update.cmd --verify-all` against an isolated existing installation.
+  Setup retained all six runtime groups, existing models and projects, and
+  verified legacy GeoCalib support. Ran `install.cmd` in a source folder with no
+  installed runtimes using verified download caches. All six runtime profiles,
+  the new GeoCalib overlay and the installed CLI passed.
+- Checked the desktop model list, Model Manager and retired CLI command.
+  The Windows regression suite passed 87 tests and skipped one symlink test.
+
+## VGGT-Omega camera optimization
+
+- Ran the FlowHMR moving-camera worker on a 900-frame clip and MAMMA automatic
+  calibration on a synchronized four-camera scene in Automatic and Low Memory,
+  with OPT enabled and disabled for each mode. The same checkpoint and camera
+  samples were used in each pair. The FlowHMR run returned all 900 camera poses.
+  MAMMA produced a four-camera calibration and a capture in each mode.
+- Checked default-on behavior, explicit opt-out, project and saved-default
+  restoration, CLI settings and camera-cache separation. Static FlowHMR and
+  manual MAMMA bypass the optimization.
+- A separate three-camera scene intermittently failed the GeoCalib gravity
+  quality check across both VGGT modes. Matching prepared images and VGGT input
+  matrices were verified across retries within the same mode.
+  [Camera VRAM and measurement scope](PERFORMANCE.md#vggt-camera-memory-with-opt)
+
 ## CLI camera rotation refinement
 
 - Ran animated Blender exports with refinement on and off for 72-frame
@@ -96,6 +296,32 @@
 - Blender 4.5 imported all 48 animation frames of the Generic, Manny and
   Quinn FBX exports. The existing FlowHMR desktop workflow also completed
   GPU reconstruction and preview preparation in the same checkout.
+
+## Unreal Live Link on UE 5.6.1 (2026-11-25)
+
+- Built the RGB MoCap sender on stock UE 5.6.1 / Win64 and passed its
+  startup handshake. Built both RGB MoCap Connect modules with stock
+  BuildId 43139311.
+- Verified the packaged files and loaded both modules from the extracted ZIP
+  in a clean content-only UE 5.6.1 project. A native Live Link probe received
+  52 body bones, their reference pose and 52 facial curves across four
+  matching source frames.
+- The same sender setup built and passed startup verification on stock UE 5.7.4
+  and 5.8.4. Each build used a separate folder. Switching engines preserved the
+  three built DLLs and selected the last successful sender.
+- Packaging rejected an incorrect engine descriptor, a mismatched BuildId
+  and a changed receiver source file. The Windows regression suite ran 82
+  tests, with 81 passing and one symbolic-link test skipped.
+
+## Unreal Live Link prebuilt sender and receiver
+
+- Loaded the public Win64 bundles in clean app and Unreal projects on Epic
+  Games Launcher 5.6.1, 5.7.4 and 5.8.4. Checked the sender's local handshake
+  and reception of synthetic body, reference and face subjects. UnrealBuildTool
+  stayed inactive during the prebuilt checks.
+- Verified the ZIP contents and SHA-256 checksums and rejected a modified
+  sender DLL. The exact build IDs are listed in the
+  [Unreal Live Link guide](UNREAL_LIVE_LINK.md#prebuilt-downloads).
 
 ## Unreal Live Link sender on UE 5.8 (2026-11-23)
 

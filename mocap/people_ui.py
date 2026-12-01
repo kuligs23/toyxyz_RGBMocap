@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt, QSize, QRect, Signal, QPersistentModelIndex, QEve
 from PySide6.QtGui import QColor, QIcon, QPixmap, QPainter, QPen
 from PySide6.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
     QListWidget,QListWidgetItem,QColorDialog,QComboBox,QFileDialog,QTabWidget,QCheckBox,
-    QStyledItemDelegate,QStyleOptionViewItem,QToolTip,QStyle,QMenu,QInputDialog,QMessageBox)
+    QStyledItemDelegate,QStyleOptionViewItem,QToolTip,QStyle,QMenu,QInputDialog,QMessageBox,QLayout)
 
 from .people_store import load_people,save_people,root_for,safe_child,DEFAULT_COLOR
 
@@ -113,6 +113,58 @@ class PeopleList(QListWidget):
         return super().viewportEvent(event)
 
 
+class MovieFooter(QWidget):
+    def __init__(self, controls):
+        super().__init__()
+        self.setObjectName('editorHeader')
+        self.controls = controls
+        for control in controls:
+            control.setParent(self)
+            control.show()
+        self.groups = []
+        self.column = QVBoxLayout(self)
+        self.column.setContentsMargins(7, 3, 7, 3)
+        # A single-row minimum would keep the splitter from allocating a narrower footer.
+        self.column.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        self.rows = []
+        for _ in controls:
+            row = QHBoxLayout()
+            row.addStretch()
+            self.column.addLayout(row)
+            self.rows.append(row)
+        self.fit()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit()
+
+    def fit(self):
+        controls = [control for control in self.controls if not control.isHidden()]
+        widths = [max(control.sizeHint().width(), control.minimumWidth()) for control in controls]
+        margins = self.column.contentsMargins()
+        padding = margins.left() + margins.right()
+        self.setMinimumWidth(max(widths, default=0) + padding)
+        available = self.width() - padding
+        spacing = self.column.spacing()
+        groups = []
+        remaining = 0
+        for control, width in zip(controls, widths):
+            if not groups or width > remaining:
+                groups.append([])
+                remaining = available
+            groups[-1].append(control)
+            remaining -= width + spacing
+        if groups != self.groups:
+            self.groups = groups
+            for row in self.rows:
+                for control in self.controls:
+                    row.removeWidget(control)
+            for row, group in zip(self.rows, groups):
+                for control in group:
+                    row.insertWidget(row.count() - 1, control)
+        self.setFixedHeight(self.column.sizeHint().height())
+
+
 class PeopleWorkspace:
     def init_people(self):
         self.people_root = None
@@ -174,6 +226,7 @@ class PeopleWorkspace:
         self.sync_scene_visibility()
 
         self.restore_workspace_camera(consume=True)
+        if hasattr(self,'camera_tools'):self.camera_tools.sync()
 
     def sync_shared_floor_controls(self):
         if self.people_root is None:
@@ -197,7 +250,7 @@ class PeopleWorkspace:
         if self.correction_mode.currentData()=='multi_level':self.update_correction_description()
         self.sync_correction_floor_preview()
 
-    def apply_scene_correction(self,kind):
+    def apply_scene_correction(self,kind,*,camera_changed=False):
         """Rebuild all available actor/take corrections against one plane."""
         from .workflow_jobs import scene_correction_jobs
         jobs, skipped = scene_correction_jobs(self.people_root, self.people_state['people'], kind)
@@ -209,7 +262,7 @@ class PeopleWorkspace:
         self._people_inference_jobs=[]
         self._people_post_jobs=[];self._people_return_id=self.active_person_id
         self._people_return_project=self.project
-        self.start_jobs(jobs, refresh_characters=True)
+        self.start_jobs(jobs, refresh_characters=True, camera_changed=camera_changed)
 
     def people_scene_failed(self,generation,message):
         if generation==self.scene_loader.generation:
@@ -288,9 +341,6 @@ class PeopleWorkspace:
         video.setMinimumWidth(260)
         movie_layout.addWidget(video,1)
         self.build_mamma_thumbnails(movie_layout)
-        self.build_pear_thumbnails(movie_layout)
-        footer = QWidget();footer.setObjectName('editorHeader')
-        bar = QHBoxLayout(footer);bar.setContentsMargins(7,3,7,3)
         self.find_person_button = QPushButton('Find person')
         self.find_person_button.setToolTip(tooltip_text('Find people in the video so you can choose who to reconstruct. Useful for multiple people or a specific person.'))
         self.find_person_button.clicked.connect(self.find_people)
@@ -300,13 +350,17 @@ class PeopleWorkspace:
         self.people_tracker.addItem('SAM 3.1', 'sam31')
         self.people_tracker.setToolTip('Choose the person tracker used by Find person.')
         self._sam31_prompt = 'person'
-        bar.addWidget(self.find_person_button)
-        bar.addWidget(self.people_tracker)
+        self.motion_fps = QComboBox()
+        self.motion_fps.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.motion_fps.setAccessibleName('Motion FPS')
+        self.motion_fps.addItem('30 fps (Default)', 'default')
+        self.motion_fps.addItem('Original FPS', 'original')
+        self.motion_fps.currentIndexChanged.connect(self.change_motion_fps)
         self.rife_interpolation = QCheckBox('RIFE Frame Interpolation')
         self.rife_interpolation.setToolTip('Use RIFE 4.9 to bring video below 30 fps to 30 fps before offline reconstruction. Download the optional weights in Model Manager. The original video is preserved.')
-        bar.addWidget(self.rife_interpolation)
-        bar.addStretch()
-        movie_layout.addWidget(footer)
+        self.movie_footer = MovieFooter((self.find_person_button, self.people_tracker,
+                                         self.motion_fps, self.rife_interpolation))
+        movie_layout.addWidget(self.movie_footer)
         layout.addWidget(movie,1)
         return body
 
@@ -315,8 +369,31 @@ class PeopleWorkspace:
             return [entry['metadata']['fps'] for entry in self.mamma_inputs]
         return [getattr(self, '_rife_source_fps', 0)]
 
+    def set_motion_fps(self, mode):
+        previous = self.motion_fps.blockSignals(True)
+        self.motion_fps.setCurrentIndex(self.motion_fps.findData(mode))
+        self.motion_fps.blockSignals(previous)
+
+    def fit_motion_fps_width(self):
+        self.motion_fps.setMinimumWidth(self.motion_fps.sizeHint().width() + 2)
+        self.movie_footer.fit()
+
+    def change_motion_fps(self, _index):
+        mode = self.motion_fps.currentData()
+        if self.workspace_root is not None:
+            model = self.model_choice.currentData()
+            if not self.switch_workspace_model(model, fps_mode=mode):
+                from .project_workspace import read
+                try:
+                    self.set_motion_fps(read(self.workspace_root).get('models', {}).get(model, {}).get('fps_mode', 'default'))
+                except (OSError, ValueError, KeyError):
+                    self.set_motion_fps('default')
+        self.update_readiness()
+
     def selected_interpolation(self):
         from .rife_video import RECIPE, recipe
+        if self.motion_fps.currentData() == 'original':
+            return ''
         return RECIPE if any(recipe(self.rife_interpolation.isChecked(), fps) for fps in self.rife_input_rates()) else ''
 
     def ready_for_interpolation(self, interpolation):
@@ -333,8 +410,17 @@ class PeopleWorkspace:
         from .sam31_runtime import SUPPORTED
         self.people_tracker.setVisible(self.model_choice.currentData() in SUPPORTED)
         self.people_tracker.setEnabled(enabled)
+        from .motion_fps import original_unavailable
+        fps = getattr(self, '_rife_source_fps', 0)
+        reason = original_unavailable(self.model_choice.currentData(), fps)
+        self.motion_fps.setItemText(1, f'Original FPS ({fps:.2f})' if fps else 'Original FPS')
+        self.fit_motion_fps_width()
+        self.motion_fps.model().item(1).setEnabled(not reason)
+        self.motion_fps.setItemData(1, reason or 'Use the constant frame rate of the source video.', Qt.ToolTipRole)
+        self.motion_fps.setToolTip(reason or 'Choose the frame rate for inference and the resulting motion. Original FPS requires constant frame rate video.')
+        self.motion_fps.setEnabled(enabled and self.video_readable)
         from .rife_video import recipe
-        self.rife_interpolation.setEnabled(enabled and self.video_readable
+        self.rife_interpolation.setEnabled(enabled and self.video_readable and self.motion_fps.currentData() != 'original'
                                            and any(recipe(True, fps) for fps in self.rife_input_rates()))
         self.find_person_button.setEnabled(enabled and self.video_readable)
         self.people_list.setEnabled(enabled)
@@ -660,7 +746,8 @@ class PeopleWorkspace:
             root_end=min(float(manifest['end']),root_start+manifest['frames']/manifest['fps'])
             # Cached discovery belongs to the group's complete input, not to a
             # newly trimmed preview or a shorter selected person's take.
-            if (manifest.get('interpolation', '') == self.selected_interpolation()
+            if (manifest.get('fps_mode', 'default') == self.motion_fps.currentData()
+                    and manifest.get('interpolation', '') == self.selected_interpolation()
                     and abs(first-root_start)<1e-6 and abs(end-root_end)<1e-6):
                 self.start_jobs([('people',['--project',str(self.people_root)])])
                 return
@@ -684,9 +771,9 @@ class PeopleWorkspace:
             QMessageBox.information(self, 'SAM 3.1 Runtime', str(error))
             return
         self.stop_playback()
-        fps = self.info['fps']
+        from .video import frame_time
         first, end = self.processing_range()
-        mark_time = self.source_offset + self.video_view.index / fps
+        mark_time = self.source_offset + frame_time(self.info, self.video_view.index)
         dialog = PromptDialog(self, self.video_view.frame, self._sam31_prompt)
         if not dialog.exec():
             return
@@ -702,7 +789,8 @@ class PeopleWorkspace:
             manifest = json.loads((self.people_root/'project.json').read_text(encoding='utf-8'))
             root_start = float(manifest['start'])
             root_end = min(float(manifest['end']), root_start + manifest['frames'] / manifest['fps'])
-            if (manifest.get('interpolation', '') == self.selected_interpolation()
+            if (manifest.get('fps_mode', 'default') == self.motion_fps.currentData()
+                    and manifest.get('interpolation', '') == self.selected_interpolation()
                     and abs(first-root_start) < 1e-6 and abs(end-root_end) < 1e-6):
                 self.start_jobs([('sam31_people', ['--project', str(self.people_root), *options])])
                 return

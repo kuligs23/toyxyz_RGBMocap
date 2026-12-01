@@ -111,7 +111,7 @@ def import_character(filename, out):
                 for fc in list(ad.drivers):o.driver_remove(fc.data_path)
         _purge_orphans()
     else:
-        addon_utils.enable('mmd_tools',default_set=False,persistent=False)
+        addon_utils.enable('mmd_tools',default_set=True,persistent=False)
         bpy.ops.mmd_tools.import_model(filepath=str(filename),types={'MESH','ARMATURE'},scale=.08,log_level='ERROR')
     arms=[o for o in bpy.context.scene.objects if o.type=='ARMATURE']
     if not arms:raise ValueError('The file contains no armature. Export the character with its skeleton and skin weights.')
@@ -126,8 +126,9 @@ def import_character(filename, out):
                 for obj in bpy.context.scene.objects:
                     if obj.type=='MESH' and old in obj.vertex_groups and new not in obj.vertex_groups:
                         obj.vertex_groups[old].name=new
-    mapping=body_mapping(kind,arm.data.bones.keys(),semantic)
-    trajectory_root=body_trajectory_root({b.name:b.parent.name if b.parent else None for b in arm.data.bones},mapping)
+    parents={bone.name:bone.parent.name if bone.parent else None for bone in arm.data.bones}
+    mapping=body_mapping(kind,parents,semantic,parents=parents)
+    trajectory_root=body_trajectory_root(parents,mapping)
     for o in bpy.context.scene.objects:
         o.animation_data_clear()
         if o.type=='MESH':
@@ -344,7 +345,8 @@ def main(args):
         if fmt=='vmd':
             if kind!='pmx':raise ValueError('VMD export requires a PMX character')
             from .vmd_export import export_vmd
-            export_vmd(folder,target,transform,rest[3])
+            export_vmd(folder, target, transform, rest[3], options.get('vmd_placement', 'original'),
+                       options.get('vmd_root_bone', 'root'))
             return
         bpy.ops.wm.open_mainfile(filepath=io_path(folder/'animation.blend'),load_ui=False)
         arm=next(o for o in bpy.context.scene.objects if o.type=='ARMATURE')

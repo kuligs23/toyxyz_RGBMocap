@@ -97,7 +97,7 @@ def requested_workspace(path, video, model):
     record = workspace.read(root)
     original = Path(record['source']['path']).resolve()
     managed = workspace.media_path(root, record).resolve()
-    path = workspace.model_project(root, model, record)
+    path = workspace.model_project(root, model, record, fps_mode='default')
     settings = manifest(path) if (path / 'project.json').is_file() else {}
     scene = root_for(path, settings) if settings else path
     scene_state = manifest(scene) if scene != path else settings
@@ -143,9 +143,9 @@ def chosen_settings(args, state=None, base_correction=None):
     for key, choices in [('preset', PRESETS), ('mode', MODES)]:
         if fallback.get(key) in choices:
             correction[key] = fallback[key]
-    correction.update({key: fallback[key] for key in ('foot_lock', 'hand_lock') if type(fallback.get(key)) is bool})
+    correction.update({key: fallback[key] for key in ('foot_lock', 'hand_lock', 'body_contact') if type(fallback.get(key)) is bool})
     correction.update(state.get('correction', {}) if base_correction is None else base_correction)
-    for key in ('preset', 'mode', 'foot_lock', 'hand_lock', 'pelvis_offset'):
+    for key in ('preset', 'mode', 'foot_lock', 'hand_lock', 'body_contact', 'pelvis_offset'):
         if getattr(args, key, None) is not None:
             correction[key] = getattr(args, key)
     if args.floor is not None:
@@ -163,7 +163,7 @@ def environment(compute, settings=None, flow=None):
            'RGB_MOCAP_RESOURCE_SAFETY': '1' if resource_safety() else '0'}
     if flow is not None:
         names = dict(camera_interval='INTERVAL', fast_sam='FAST_SAM', sam_batch4='BATCH4',
-                     sam_gpu_crop='GPU_CROP', sam_hand_stride4='HAND_STRIDE4', hamer='HAMER')
+                     sam_gpu_crop='GPU_CROP', sam_hand_stride4='HAND_STRIDE4', hamer='HAMER', vggt_opt='VGGT_OPT')
         env.update({'RGB_MOCAP_FLOW_' + name: str(int(flow[key])) for key, name in names.items()})
     return env
 
@@ -174,6 +174,8 @@ def stage_settings(args, state, corrected):
     model = args.model
     if model != 'flowhmr' and any(getattr(args, name) is not None for name in ('fast_sam','hamer','camera_interval')):
         raise ValueError('Those camera sampling or hand settings apply to FlowHMR.')
+    if model != 'flowhmr' and args.vggt_opt is not None:
+        raise ValueError('--vggt-opt applies to FlowHMR and MAMMA.')
     if model != 'gvhmr' and any(getattr(args, name) is not None for name in ('htd','footmr','handflow')):
         raise ValueError('HTD, FootMR and HandFlow apply to GVHMR.')
     if model != 'exmr' and args.smoothing is not None:
@@ -193,15 +195,16 @@ def stage_settings(args, state, corrected):
                                          handflow=choices['handflow'], correction=corrected), result_kind(correction=corrected, **choices), None
     flow = None
     if model == 'flowhmr':
+        from .vggt_camera_opt import DEFAULT_ENABLED
         flow = dict(camera_interval=0, fast_sam=True, sam_batch4=True, sam_gpu_crop=True,
-                    sam_hand_stride4=True, hamer=False)
+                    sam_hand_stride4=True, hamer=False, vggt_opt=DEFAULT_ENABLED)
         for values in (defaults.get('flow_options', {}), state.get('flow_options', {})):
             flow.update({key: value for key, value in values.items() if key in flow and type(value) is type(flow[key])})
         if args.camera is not None:
             flow['camera_interval'] = -1 if args.camera == 'static' else 0
         if args.camera_interval is not None:
             flow['camera_interval'] = args.camera_interval
-        for key in ('fast_sam', 'hamer'):
+        for key in ('fast_sam', 'hamer', 'vggt_opt'):
             if getattr(args,key) is not None:
                 flow[key] = getattr(args,key)
     return MOTION_TOOLS[model].stages(correction=corrected), result_kind(correction=corrected), flow
@@ -250,6 +253,8 @@ def reconstruct(args, report):
     from .offline_jobs import DEDICATED, reconstruct as reconstruct_dedicated
 
     check_camera_refinement(args)
+    if getattr(args, 'gravity', None) is not None and args.model != 'prompthmr':
+        raise ValueError('--gravity applies to PromptHMR.')
     video = args.video.resolve(strict=True)
     if args.model in DEDICATED:
         if args.find_only:
@@ -269,7 +274,7 @@ def reconstruct(args, report):
         raise ValueError('Person IDs start at 1.')
     workspace_path, settings, offset = requested_workspace(args.project, video, args.model)
     if workspace_path is not None and settings and not args.find_person:
-        active = workspace.model_project(workspace_path, args.model)
+        active = workspace.model_project(workspace_path, args.model, fps_mode='default')
         if (root_for(active) / 'people.json').is_file():
             raise ValueError('This workspace uses found people. Include --find-person to reconstruct them.')
         if not preferences(active)['checked']:
@@ -660,9 +665,9 @@ def execute(args, report):
         command = {'models': model_command, 'face': face_command, 'project': copy_project,
                    'batch': batch, 'contacts': contacts, 'prepare-preview': prepare_preview}
         return command[args.command](args, report)
-    if args.command in {'stream','pear','character','preview','reference-fbx'}:
-        from .cli_media import character, pear, preview, reference, stream
-        return {'stream': stream, 'pear': pear, 'character': character,
+    if args.command in {'stream','character','preview','reference-fbx'}:
+        from .cli_media import character, preview, reference, stream
+        return {'stream': stream, 'character': character,
                 'preview': preview, 'reference-fbx': reference}[args.command](args, report)
     if args.command == 'project':
         return inspect(args)

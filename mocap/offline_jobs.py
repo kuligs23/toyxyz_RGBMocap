@@ -45,22 +45,25 @@ def request_for(args, video):
     if model != 'mamma' and (args.camera_video or args.calibration or args.height is not None
                             or args.active_camera is not None):
         raise ValueError('Camera videos, calibration, reference height and active camera are MAMMA options.')
+    if model != 'mamma' and args.vggt_opt is not None:
+        raise ValueError('--vggt-opt applies to FlowHMR and MAMMA.')
     if model != 'prompthmr' and args.interaction is not None:
         raise ValueError('--interaction applies to PromptHMR.')
     if model == 'gemx' and (args.people is not None or args.camera not in (None, 'static')):
         raise ValueError('GEM-X uses a single actor and fixed camera.')
 
-    info = probe(video)
     state = {}
     previous = {}
     if model == 'mamma':
         from .mamma_inputs import common_media, match_calibration, read_calibration, video_paths
+        from .vggt_camera_opt import enabled as vggt_opt_enabled
+        from .local_choices import saved
         if args.camera is not None:
             raise ValueError('MAMMA uses fixed cameras. Supply --calibration for manual calibration.')
         paths = video_paths([video, *args.camera_video])
         if len(paths) < 2:
             raise ValueError('MAMMA requires at least two synchronized camera videos.')
-        entries = [dict(id=p.stem, path=str(p), metadata=info if p == video else probe(p)) for p in paths]
+        entries = [dict(id=p.stem, path=str(p), metadata=probe(p,include_seek_offset=True)) for p in paths]
         root = project_directory(args.project) if args.project is not None else camera_root(entries)
         if (root / 'project.json').is_file():
             from .mamma_inputs import resolved_entries
@@ -74,6 +77,9 @@ def request_for(args, video):
         elif root.exists() and (not root.is_dir() or any(root.iterdir())):
             raise ValueError('Choose an empty MAMMA workspace.')
         prior = state.get('mamma_options', {})
+        defaults = saved('default_settings') or {}
+        opted = args.vggt_opt if args.vggt_opt is not None else vggt_opt_enabled(
+            prior if prior else defaults.get('mamma_options', {}))
         calibration = read_calibration(args.calibration) if args.calibration else prior.get('calibration')
         if calibration:
             match_calibration(calibration, entries)
@@ -83,11 +89,12 @@ def request_for(args, video):
         if not 0 <= count <= 8 or not math.isfinite(height) or not .5 <= height <= 2.5 or not 1 <= camera <= len(entries):
             raise ValueError('MAMMA expects 0–8 people, 0.5–2.5 m height and a valid 1-based camera number.')
         options = dict(camera_mode='manual' if calibration else 'vggt', calibration=calibration,
-                       people=count, height_m=height)
+                       people=count, height_m=height, vggt_opt=opted)
         source = dict(inputs=entries, active_camera=camera-1, options=options)
         duration = common_media(entries)['duration']
         fps_values = [e['metadata']['fps'] for e in entries]
     else:
+        info = probe(video)
         root, state, offset = requested_workspace(args.project if args.project is not None else single_root(video, info),
                                                   video, model)
         if offset:
@@ -100,9 +107,9 @@ def request_for(args, video):
             from .prompthmr_pipeline import options
             from .local_choices import saved
             defaults = saved('default_settings') or {}
-            values = {**defaults.get('prompthmr_options', {}), **state.get('prompthmr_options', {})}
-            for key in ('people', 'interaction', 'camera'):
-                v = getattr(args, key)
+            values = options(state.get('prompthmr_options', defaults.get('prompthmr_options', {})))
+            for key in ('people', 'interaction', 'camera', 'gravity'):
+                v = getattr(args, key, None)
                 if v is not None:
                     values[key] = v
             source['options'] = options(values)
@@ -118,14 +125,18 @@ def request_for(args, video):
     rife = args.rife if args.rife is not None else bool(state.get('interpolation'))
     interpolation = next((value for fps in fps_values if (value := recipe(rife, fps))), '')
     required = [f'{model}_assets']
-    if model == 'prompthmr' and source['options'].get('camera') == 'moving':
-        required.append('prompthmr_camera_assets')
     if interpolation:
         from .models import BY_KEY, ready
         interpolation_missing = [] if ready(BY_KEY['rife49']) else [BY_KEY['rife49'].name]
     else:
         interpolation_missing = []
-    absent = missing_models(required) + interpolation_missing
+    if model == 'prompthmr':
+        from .models import BY_KEY, ready
+        from .prompthmr_models import required_keys
+        absent = [BY_KEY[key].name for key in required_keys(source['options']) if not ready(BY_KEY[key])]
+    else:
+        absent = missing_models(required)
+    absent += interpolation_missing
     if model == 'mamma' and source['options']['calibration']:
         from .models import BY_KEY
         absent = [name for name in absent if name not in {BY_KEY[key].name for key in ('flow_vggt', 'pear_geocalib')}]
@@ -147,6 +158,9 @@ def verify_runtime(model, request):
         if request['options'].get('camera') == 'moving':
             from .prompthmr_camera_runtime import configuration as camera_configuration
             camera_configuration()
+        if request['options'].get('gravity') == 'geocalib':
+            from .camera_alignment_support import configuration as gravity_configuration
+            gravity_configuration()
     configuration()
 
 
