@@ -53,7 +53,7 @@ def _purge_orphans():
         if not removed:break
 
 
-def import_character(filename, out):
+def import_character(filename, out, armature=None):
     Path(io_path(out)).mkdir(parents=True,exist_ok=True)
     kind={'.fbx':'mixamo','.gltf':'gltf','.glb':'gltf','.vrm':'vrm','.pmx':'pmx','.blend':'blend'}[filename.suffix.lower()]
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -93,11 +93,24 @@ def import_character(filename, out):
         # and its meshes. glTF/FBX imports cannot carry pose constraints or drivers,
         # so drop those too to match the clean skeleton those paths produce.
         bpy.ops.wm.open_mainfile(filepath=io_path(filename),load_ui=False)
-        arms=[o for s in bpy.data.scenes for o in s.objects if o.type=='ARMATURE' and o.visible_get()]
+        arms=[];seen=set()
+        for s in bpy.data.scenes:
+            for o in s.objects:
+                if o.type=='ARMATURE' and o.visible_get() and o.name not in seen:
+                    seen.add(o.name);arms.append(o)
         if not arms:raise ValueError('The file has no visible armature. Show the character rig, save the .blend and import it again.')
-        if len(arms)!=1:raise ValueError('Import one visible humanoid armature per character file (found %d).'%len(arms))
+        multi=len(arms)>1
+        if multi:
+            names=', '.join(o.name for o in arms)
+            if armature is None:
+                raise ValueError('The file contains %d visible armatures (%s). Choose one to import.'%(len(arms),names))
+            arms=[o for o in arms if o.name==armature]
+            if not arms:raise ValueError('Armature "%s" was not found. Visible armatures: %s'%(armature,names))
         scene=next(s for s in bpy.data.scenes if any(o is arms[0] for o in s.objects))
-        keep={o for o in scene.objects if o is arms[0] or (o.type=='MESH' and o.visible_get())}
+        # With several rigs in one file, keep only the meshes skinned to the chosen rig;
+        # a single-rig file keeps every visible mesh exactly as before.
+        keep={o for o in scene.objects if o is arms[0] or (o.type=='MESH' and o.visible_get()
+            and (not multi or any(m.type=='ARMATURE' and m.object is arms[0] for m in o.modifiers)))}
         for s in list(bpy.data.scenes):
             for o in list(s.objects):
                 if o not in keep:bpy.data.objects.remove(o,do_unlink=True)
@@ -169,6 +182,19 @@ def import_character(filename, out):
     from .blender_textures import extract
     report('Preparing original-resolution textures')
     extract(out)
+
+
+def list_armatures(filename,out):
+    """List the visible armatures in a .blend so the caller can choose which character to import."""
+    Path(io_path(out)).mkdir(parents=True,exist_ok=True)
+    bpy.ops.wm.open_mainfile(filepath=io_path(filename),load_ui=False)
+    seen=set();rows=[]
+    for s in bpy.data.scenes:
+        for o in s.objects:
+            if o.type=='ARMATURE' and o.visible_get() and o.name not in seen:
+                seen.add(o.name);rows.append(dict(name=o.name,bones=len(o.data.bones)))
+    rows.sort(key=lambda r:r['name'])
+    Path(io_path(out/'armatures.json')).write_text(json.dumps(rows,ensure_ascii=False),encoding='utf8')
 
 
 def vertex_colors(obj):
@@ -317,7 +343,8 @@ def restore_original_names(arm,kind,folder):
 
 def main(args):
     mode,folder,*rest=args;out=Path(folder)
-    if mode=='import':import_character(Path(rest[0]),out)
+    if mode=='import':import_character(Path(rest[0]),out,rest[1] if len(rest)>1 else None)
+    elif mode=='list-armatures':list_armatures(Path(rest[0]),out)
     elif mode=='textures':
         kind=json.loads(Path(io_path(out/'import.json')).read_text(encoding='utf8'))['kind']
         if kind not in {'mixamo','gltf','blend','vrm','pmx'}:raise ValueError('Unsupported character kind')

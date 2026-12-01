@@ -3,7 +3,7 @@ import json,os,sys,time,uuid,shutil,codecs
 from pathlib import Path
 import numpy as np
 from PySide6.QtCore import Qt,QProcess,QTimer,QProcessEnvironment
-from PySide6.QtWidgets import QFileDialog,QListWidgetItem,QMenu,QMessageBox
+from PySide6.QtWidgets import QApplication,QFileDialog,QInputDialog,QListWidgetItem,QMenu,QMessageBox
 from .paths import ROOT,HOME
 from .process_group import kill_group,own_session
 from .storage import atomic_json
@@ -159,8 +159,49 @@ class CharacterWorkspace:
             QMessageBox.information(self,'Import Character','Up to 8 characters are supported per project.');return
         name,_=QFileDialog.getOpenFileName(self,'Import Character','','Humanoid characters (*.fbx *.glb *.gltf *.vrm *.pmx *.blend)')
         if not name:return
+        armature=None
+        if name.lower().endswith('.blend'):
+            armature=self.choose_blend_armature(name)
+            if armature is False:return
         ident=uuid.uuid4().hex
-        self.start_character_job(dict(mode='import',file=name,output=str(self.character_path(ident+'/asset')),id=ident))
+        job=dict(mode='import',file=name,output=str(self.character_path(ident+'/asset')),id=ident)
+        if armature:job['armature']=armature
+        self.start_character_job(job)
+
+    def choose_blend_armature(self,name):
+        """A .blend may hold several characters; let the user pick one. Returns the chosen
+        armature name, None when the file holds exactly one visible rig, or False to abort."""
+        from .retarget.runtime import blender
+        from .runtime_registry import command
+        tag=uuid.uuid4().hex
+        request=self.character_root/'characters'/('scan-'+tag+'.json')
+        scan_out=self.character_root/'characters'/('scan-'+tag)
+        atomic_json(request,dict(mode='list_armatures',file=name,output=str(scan_out)))
+        try:
+            blender()
+            cmd=command(ROOT,'character',['--request',str(request)],frozen=getattr(sys,'frozen',False))
+        except Exception as exc:
+            QMessageBox.warning(self,'Import Character',str(exc));return False
+        p=QProcess(self);own_session(p)
+        env=QProcessEnvironment.systemEnvironment();env.insert('PYTHONUTF8','1');env.insert('PYTHONIOENCODING','utf-8');p.setProcessEnvironment(env)
+        p.setWorkingDirectory(str(ROOT));p.setProcessChannelMode(QProcess.MergedChannels)
+        self.busy=True;self.status.setText('Reading character file...');QApplication.processEvents()
+        try:
+            p.exec_()
+            tail=''.join(p.readAllStandardOutput().data().decode('utf8','replace').splitlines()[-12:])
+            complete=scan_out/'complete.json'
+            if p.exitStatus()!=QProcess.ExitedSuccessfully or not complete.is_file():
+                QMessageBox.warning(self,'Import Character','Could not read the character file:\n'+tail.strip());return False
+            rows=json.loads(complete.read_text(encoding='utf8'))['armatures']
+        finally:
+            self.busy=False;self.update_readiness()
+        if not rows:
+            QMessageBox.warning(self,'Import Character','The file has no visible armature. Show the character rig, save the .blend and import it again.');return False
+        if len(rows)==1:return None
+        labels=[f"{r['name']} · {r['bones']} bones" for r in rows]
+        text,ok=QInputDialog.getItem(self,'Import Character','This file contains %d visible armatures. Which character should be imported?'%len(rows),labels,0,False)
+        if not ok:return False
+        return rows[labels.index(text)]['name']
 
     def character_sources(self):
         from .motion_tools import result_is_current
