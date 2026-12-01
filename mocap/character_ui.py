@@ -187,8 +187,8 @@ class CharacterWorkspace:
         p.setWorkingDirectory(str(ROOT));p.setProcessChannelMode(QProcess.MergedChannels)
         self.busy=True;self.status.setText('Reading character file...');QApplication.processEvents()
         try:
-            p.exec_()
-            tail=''.join(p.readAllStandardOutput().data().decode('utf8','replace').splitlines()[-12:])
+            p.exec()
+            tail=''.join(bytes(p.readAllStandardOutput()).decode('utf8','replace').splitlines()[-12:])
             complete=scan_out/'complete.json'
             if p.exitStatus()!=QProcess.ExitedSuccessfully or not complete.is_file():
                 QMessageBox.warning(self,'Import Character','Could not read the character file:\n'+tail.strip());return False
