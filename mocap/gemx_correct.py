@@ -155,7 +155,8 @@ def run(project, cfg, emit):
     try:
         (folder / '.rgbmocap-soma-correction').touch(exist_ok=False)
         if not torch.cuda.is_available() or torch.__version__ != cfg['torch']:
-            raise RuntimeError('The verified GEM-X CUDA runtime is unavailable. Run Setup_GEMX.cmd.')
+            from .gemx_runtime import NOTICE
+            raise RuntimeError('The verified GEM-X GPU runtime is unavailable. ' + NOTICE)
         torch.set_num_threads(configure_worker_cpu(STAGE))
         torch.cuda.set_per_process_memory_fraction(gpu_memory_fraction(*torch.cuda.mem_get_info()))
         cache = HOME / 'cache/gemx/warp'
@@ -197,7 +198,7 @@ def run(project, cfg, emit):
                 arguments = [project, plan, solved, report_path]
                 with subprocess.Popen(command(ROOT, 'gemx_contact_solve', arguments, frozen=True),
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8',
-                                      errors='replace', creationflags=subprocess.CREATE_NO_WINDOW) as child:
+                                      errors='replace', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as child:
                     for line in child.stdout:
                         print(line, end='', flush=True)
                     if child.wait():

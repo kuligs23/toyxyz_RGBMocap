@@ -11,14 +11,18 @@ height changes. The floor is an estimate.
 
 ## Setup
 
-1. Run `install.cmd` on Windows and close RGB MoCap.
-2. Run `Setup_GEMX.cmd` from the app folder. Review the upstream terms shown
-   by the command. Allow **12 GiB** free during setup, plus space for the model
-   files. Setup uses the app's existing ExMR CPython 3.12.10 base and installs
-   its own PyTorch 2.10 CUDA 12.8, Transformers 5.3, ONNX Runtime and SOMA-X
-   0.3.3 packages. The pinned [NVIDIA Warp wheel](https://pypi.org/project/warp-lang/1.19.0/)
-   requires a Turing or newer NVIDIA GPU and an R580-series or newer driver.
-   The setup uses prebuilt wheels and does not need Visual Studio or a CUDA compiler.
+1. Run `install.cmd` on Windows (or `./install.sh` on Linux) and close RGB MoCap.
+2. Run `Setup_GEMX.cmd` from the app folder, or on Linux run
+   `runtime/bin/python3.10 -I -X utf8 -B tools/setup_gemx.py`. Review the upstream
+   terms shown by the command. Allow **12 GiB** free during setup, plus space for
+   the model files. Setup uses the app's existing ExMR CPython 3.12.10 base and
+   installs its own PyTorch (2.10 CUDA 12.8 on Windows; 2.9.0+rocm6.3 on the AMD
+   Linux branch), Transformers 5.3, ONNX Runtime and SOMA-X 0.3.3 packages. On
+   Windows the pinned [NVIDIA Warp wheel](https://pypi.org/project/warp-lang/1.19.0/)
+   requires a Turing or newer NVIDIA GPU and an R580-series or newer driver; on
+   AMD Linux the runtime runs SOMA-X skinning in dense PyTorch mode because Warp
+   kernels target NVIDIA GPUs only, so no CUDA driver is needed there. The setup
+   uses prebuilt wheels and does not need Visual Studio or a CUDA compiler.
 3. Reopen RGB MoCap, choose **GEM-X**, then open **Model Manager**. **Download
    All** gets nine required public files from NVIDIA and OpenMMLab. You can
    also import exact files previously downloaded. For manual detector import,
@@ -26,7 +30,9 @@ height changes. The floor is an estimate.
 
 The installed runtime used **2.13 GiB** of additional storage with shared CUDA
 files on the tested Windows installation. On a filesystem that cannot link
-those files, the runtime uses about **5.08 GiB**. The models add **7.11 GiB**.
+those files, the runtime uses about **5.08 GiB**. The AMD Linux runtime
+installs torch 2.9.0+rocm6.3, which bundles the HIP stack, so it used about
+**24 GB** on the tested RX 7900 XTX installation. The models add **7.11 GiB**.
 Setup reuses the ExMR interpreter and only shares DLLs from an exact SHA-256
 allowlist. The different Torch binaries and Python packages are isolated.
 Blender and FFmpeg use the base app's installation. `install.cmd` and

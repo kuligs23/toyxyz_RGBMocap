@@ -1,4 +1,4 @@
-"""Install an optional GEM-X runtime using the existing Windows CPython base."""
+"""Install an optional GEM-X runtime over the existing ExMR CPython base."""
 
 import json
 import os
@@ -17,6 +17,8 @@ from mocap.storage import atomic_json, sha256
 from tools.pinned_download import download, valid
 from tools.session_lock import app_lock
 from tools.setup_mamma import extract_source
+
+WINDOWS = os.name == 'nt'
 
 
 def reuse_dlls(base, target, pins):
@@ -60,16 +62,25 @@ def wheel(root, row, cache):
     return file
 
 
+def is_link(path):
+    if WINDOWS:
+        return bool(getattr(path.lstat(), 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    return path.is_symlink()
+
+
 def setup(root=ROOT):
-    if os.name != 'nt':
-        raise RuntimeError('GEM-X setup is available on Windows.')
+    if os.name not in ('nt', 'posix'):
+        raise RuntimeError('GEM-X setup is available on Windows and Linux.')
     root = Path(root).resolve()
     lock = json.loads((root / LOCK).read_text(encoding='utf-8'))
-    base_lock = json.loads((root / 'installer/runtime-lock.json').read_text(encoding='utf-8'))
-    base = root / 'runtime_exmr/python.exe'
-    uv = root / '.setup/bootstrap-git/uv.exe'
+    base_lock_name = 'installer/runtime-lock.json' if WINDOWS else 'installer/runtime-lock-linux-amd.json'
+    base_lock = json.loads((root / base_lock_name).read_text(encoding='utf-8'))
+    base = root / ('runtime_exmr/python.exe' if WINDOWS else 'runtime_exmr/bin/python3.12')
+    uv = root / ('.setup/bootstrap-git/uv.exe' if WINDOWS else '.setup/bootstrap-git/uv')
+    install_hint = 'Run install.cmd first to prepare ExMR Python and the installer.' \
+        if WINDOWS else 'Run ./install.sh first to prepare ExMR Python and the installer.'
     if not base.is_file() or not uv.is_file() or sha256(uv) != base_lock['uv_sha256']:
-        raise RuntimeError('Run install.cmd first to prepare ExMR Python and the installer.')
+        raise RuntimeError(install_hint)
     logs = root / '.setup/logs'
     logs.mkdir(parents=True, exist_ok=True)
     cache = root / '.setup/gemx-downloads'
@@ -81,7 +92,8 @@ def setup(root=ROOT):
 
     def verify(folder):
         report = logs / 'gemx-verification.json'
-        run([folder / 'Scripts/python.exe', '-I', '-B', '-X', 'utf8',
+        python = folder / ('Scripts/python.exe' if WINDOWS else 'bin/python')
+        run([python, '-I', '-B', '-X', 'utf8',
              root / 'installer/verify_gemx.py', folder, root / LOCK, report], 'verify')
         return json.loads(report.read_text(encoding='utf-8'))
 
@@ -96,8 +108,8 @@ def setup(root=ROOT):
             generation = json.loads(registration.read_text(encoding='utf-8'))['generation']
             if re.fullmatch(r'[0-9a-f]{12}-[0-9a-f]{8}', generation):
                 candidate = parent / generation
-                is_link = getattr(candidate.lstat(), 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                if candidate.is_dir() and not is_link and (candidate / '.gemx-managed').is_file():
+                linked = is_link(candidate)
+                if candidate.is_dir() and not linked and (candidate / '.gemx-managed').is_file():
                     previous = candidate
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -116,13 +128,17 @@ def setup(root=ROOT):
         folder.mkdir()
         committed = False
         try:
-            run([base, '-I', '-B', '-m', 'venv', '--copies', '--without-pip', folder], 'python')
-            target = folder / 'Lib/site-packages'
+            venv_args = [base, '-I', '-B', '-m', 'venv']
+            if WINDOWS:
+                venv_args.append('--copies')
+            run(venv_args + ['--without-pip', folder], 'python')
+            target = folder / ('Lib/site-packages' if WINDOWS else 'lib/python3.12/site-packages')
             requirements = folder / 'packages.txt'
             requirements.write_text('\n'.join(
                 wheel(root, row, cache).as_uri() + ' --hash=sha256:' + row['sha256']
                 for row in lock['packages']) + '\n', encoding='utf-8')
-            run([uv, 'pip', 'install', '--python', folder / 'Scripts/python.exe', '--target', target,
+            run([uv, 'pip', 'install', '--python', folder / ('Scripts/python.exe' if WINDOWS else 'bin/python'),
+                 '--target', target,
                  '--offline', '--no-index', '--no-deps', '--require-hashes', '--only-binary', ':all:',
                  '--link-mode', 'copy', '--no-cache', '-r', requirements], 'packages')
             requirements.unlink()
@@ -130,8 +146,11 @@ def setup(root=ROOT):
             archive = download(cache, 'gem-x-' + source['commit'], source)
             extract_source(archive, {**source, 'archive_root': 'GEM-X-' + source['commit']},
                            folder / 'engine')
-            shared = reuse_dlls(base.parent / 'Lib/site-packages/torch/lib', target / 'torch/lib',
-                                lock['shared_cuda_dlls'])
+            if WINDOWS:
+                shared = reuse_dlls(base.parent / 'Lib/site-packages/torch/lib', target / 'torch/lib',
+                                    lock['shared_cuda_dlls'])
+            else:
+                shared = 0
             report = verify(folder)
             if runtime_id(root) != tag:
                 raise RuntimeError('GEM-X setup sources changed. Run setup again.')
@@ -139,7 +158,10 @@ def setup(root=ROOT):
             (folder / '.gemx-managed').touch(exist_ok=False)
             atomic_json(registration, report)
             committed = True
-            print(f'GEM-X ready. Shared {shared / 1e9:.2f} GB of verified CUDA files.', flush=True)
+            if WINDOWS:
+                print(f'GEM-X ready. Shared {shared / 1e9:.2f} GB of verified CUDA files.', flush=True)
+            else:
+                print('GEM-X ready. ROCm runtime with dense SOMA skinning.', flush=True)
             if previous is not None:
                 try:
                     engine.remove_owned(parent, previous)

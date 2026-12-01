@@ -1,9 +1,15 @@
 """Compact model comparison with recorded input and measurement conditions."""
+import os
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QDesktopServices, QTextOption
 from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QPushButton, QTextBrowser, QVBoxLayout
 from .motion_tools import MOTION_TOOLS
 from .theme import appearance_style, set_appearance_style
+
+GEMX_SETUP = ('Run Setup_GEMX.cmd after install.cmd, then prepare its public assets in Model Manager.'
+              if os.name == 'nt' else
+              'On Linux (AMD branch) run runtime/bin/python3.10 -I -X utf8 -B tools/setup_gemx.py after '
+              './install.sh, then prepare its public assets in Model Manager.')
 
 # exmr-eval-2026-10-22/summary-body.json, clip_01 (210 frames at 30 fps).
 # Historical processing-only runs; FlowHMR predates Fast SAM.
@@ -35,7 +41,9 @@ DESCRIPTIONS = {
              'No native finger tracking. Optional HandFlow adds finger motion; FootMR refines ankles, and HTD refines body motion. These add processing time.',
     'flowhmr': 'Slow, but the best overall motion quality in our tests. Tracks body and fingers without a separate hand add-on. Motion generation uses 256-query attention batches with FP32 and full temporal context, reducing VRAM especially for long clips. Fast SAM offers independent Adaptive Batching, GPU Hand Crops and default-on 4-Frame Hand Sampling. Four-frame hands interpolate intermediate features: tests reduced warm feature time by 41-49% and allocated VRAM from 5.43 to 4.21 GiB at batch 16, but finger accuracy, body/wrist motion and automatic contacts can change. Turn it off for every-frame hand inference. Automatic selects 1-16 spatial frames; Low Memory uses one and retains hand sampling. Whole-job gains vary because loading dominates short clips. Query size, hand interval, batches and OOM retries appear in Console and CMD. Optional Refine Camera Rotation changes camera display only. See docs/models/FLOWHMR.md.',
     'exmr': 'Generally fast, with good motion quality in our tests. A practical choice for a first attempt. Tracks body and fingers together without a separate finger add-on. Optional Refine Camera Rotation validates small background-based corrections for camera display only; source motion is unchanged.',
-    'gemx': 'In our tests, GEM-X processed clips quickly, with relatively low overall motion quality. Use one fixed-camera video on Windows and trim it to 60 seconds or less. GEM-X automatically selects one primary person and reconstructs body and finger motion at 30 fps on the SOMA Native77 rig. Motion Correction supports editable foot and hand contacts on the Native77 rig and surface. Export the selected Native77 skeleton motion as FBX or BVH, export the surface and video in a Blender bundle, or retarget the motion to an imported character. The native source uses no SMPL models. Run Setup_GEMX.cmd after install.cmd, then prepare its public assets in Model Manager. Reuses ExMR Python with isolated inference packages. See docs/models/GEMX.md.',
+    'gemx': ('In our tests, GEM-X processed clips quickly, with relatively low overall motion quality. Use one fixed-camera video and trim it to 60 seconds or less. GEM-X automatically selects one primary person and reconstructs body and finger motion at 30 fps on the SOMA Native77 rig. Motion Correction supports editable foot and hand contacts on the Native77 rig and surface. Export the selected Native77 skeleton motion as FBX or BVH, export the surface and video in a Blender bundle, or retarget the motion to an imported character. The native source uses no SMPL models. '
+             + GEMX_SETUP +
+             ' Reuses ExMR Python with isolated inference packages. See docs/models/GEMX.md.'),
 }
 
 

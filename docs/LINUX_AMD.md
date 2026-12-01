@@ -85,9 +85,28 @@ here. They do not affect NVIDIA or Windows.
   (current distros ship FFmpeg 9), so `exmr_preprocess` failed before inference
   on them. It now uses `-fps_mode passthrough`, matching the other video code.
 
+## GEM-X (optional)
+
+GEM-X has a Linux/ROCm setup on this branch. From the app folder, after
+`./install.sh`:
+
+```sh
+runtime/bin/python3.10 -I -X utf8 -B tools/setup_gemx.py
+```
+
+This builds an isolated Python 3.12 venv over the ExMR CPython base and
+installs the pinned wheels from `installer/gemx-runtime-lock-linux-amd.json`,
+including torch 2.9.0+rocm6.3 (the same rocm6.3 flavor as the other runtimes)
+and SOMA-X 0.3.3. Warp kernels target NVIDIA GPUs only, so this runtime runs
+SOMA-X skinning in dense PyTorch mode (`skin_mode: "dense"` in that lock); the
+pinned GEM-X engine files are otherwise unchanged. The nine model files are
+still obtained separately through Model Manager (about 7.1 GiB).
+
 ## Known limitations
 
 - PEAR live capture and camera alignment are Windows-only on this branch.
-- MAMMA, PromptHMR and GEM-X remain optional CUDA setups (see their guides).
+- MAMMA and PromptHMR remain optional CUDA setups (see their guides).
+- GEM-X runs SOMA-X in dense PyTorch skinning mode; geometry evaluation is
+  slower than the Warp path on NVIDIA hardware.
 - Some ops may be slower on RDNA 3 than on the validated RTX 5090; the batch
   sizing in `mocap/compute_policy.py` is VRAM-based and works unchanged.

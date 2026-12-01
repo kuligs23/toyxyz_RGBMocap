@@ -5,8 +5,8 @@ separate hash-checked Linux wheels. Both platforms keep their own Python
 runtimes, models, projects and caches. Try the AppImage below or install from the `linux_support` branch
 in a dedicated checkout on the Linux filesystem. The Linux paths cover single-video ExMR,
 FlowHMR and GVHMR, native motion correction, source export and optional Track
-Face. The optional PEAR, MAMMA, PromptHMR, GEM-X, SAM 3.1 and Unreal Live Link
-sender setups use Windows tooling.
+Face. The optional PEAR, MAMMA, PromptHMR, SAM 3.1 and Unreal Live Link sender
+setups use Windows tooling. GEM-X has a Linux setup; see [GEM-X](models/GEMX.md).
 
 **AMD GPU (ROCm)?** This `linux-amd-rocm` branch installs rocm6.3 torch wheels
 instead of CUDA builds; see [Linux with an AMD GPU](LINUX_AMD.md). The rest of

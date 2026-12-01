@@ -1,5 +1,5 @@
 """Export choices for an already baked character."""
-from PySide6.QtWidgets import QDialog,QVBoxLayout,QFormLayout,QComboBox,QCheckBox,QLabel,QDialogButtonBox
+from PySide6.QtWidgets import QDialog,QVBoxLayout,QFormLayout,QComboBox,QCheckBox,QLineEdit,QLabel,QDialogButtonBox
 
 from .face_export_ui import FaceExportControls
 from .local_choices import apply_choices, control_values, remember, restore
@@ -13,12 +13,23 @@ class CharacterExportDialog(QDialog):
         self.setWindowTitle('Export Character')
         self.setMinimumWidth(max(440,self.fontMetrics().horizontalAdvance('M')*32))
         layout=QVBoxLayout(self);form=QFormLayout();layout.addLayout(form)
+        self.kind=kind
         self.format=QComboBox();self.format.addItem('FBX (.fbx)','fbx')
+        self.format.addItem('GLB (.glb)','glb')
         if kind=='pmx':self.format.addItem('VMD (.vmd)','vmd')
         form.addRow('Format',self.format)
+        self.anim_name=QLineEdit('GEM-X Retarget')
+        self.anim_name.setToolTip('Name of the mocap animation inside the exported file.')
+        form.addRow('Animation name',self.anim_name)
         self.mesh=QCheckBox('Include character mesh');self.mesh.setChecked(True)
         self.mesh.setToolTip('Checked: save the character mesh and skeleton animation. Unchecked: save only the skeleton and animation.')
         layout.addWidget(self.mesh)
+        self.original_names=QCheckBox('Use the character\'s original bone names');self.original_names.setChecked(True)
+        self.original_names.setToolTip('Rename bones back to the names from the source file (glTF imports that use the pelvis/thigh_l convention). Unchecked: keep the standardized Mixamo names.')
+        layout.addWidget(self.original_names)
+        self.add_to_original=QCheckBox('Add the motion to a copy of the original file');self.add_to_original.setChecked(True)
+        self.add_to_original.setToolTip('Saves your source GLB as a new file containing all of its animations plus this mocap clip, under the animation name above. Your original file is never modified.')
+        layout.addWidget(self.add_to_original)
         self.face_export = FaceExportControls()
         layout.addWidget(self.face_export)
         self.note=QLabel();self.note.setWordWrap(True);layout.addWidget(self.note)
@@ -28,7 +39,9 @@ class CharacterExportDialog(QDialog):
         self.defaults_button.clicked.connect(self.reset_defaults)
         self.initial_choices = control_values(self.remembered_controls())
         self.kept_choices=restore(self.remembered_controls(),CHOICES)
-        self.format.currentIndexChanged.connect(self.update_format);self.update_format()
+        self.format.currentIndexChanged.connect(self.update_format)
+        self.add_to_original.toggled.connect(self.update_format)
+        self.update_format()
 
     def accept(self):
         try:remember(self.remembered_controls(),CHOICES,self.kept_choices)
@@ -42,10 +55,14 @@ class CharacterExportDialog(QDialog):
         self.kept_choices.clear()
 
     def remembered_controls(self):
-        return dict(format=self.format,include_mesh=self.mesh,**self.face_export.controls())
+        return dict(format=self.format,include_mesh=self.mesh,original_names=self.original_names,add_to_original=self.add_to_original,**self.face_export.controls())
 
     def update_format(self):
         vmd=self.format.currentData()=='vmd';self.mesh.setVisible(not vmd)
+        self.anim_name.setVisible(self.format.currentData() in ('glb','fbx'))
+        self.add_to_original.setVisible(self.kind=='gltf' and self.format.currentData()=='glb')
+        # Writing into a copy of the source file always uses its own bone names.
+        self.original_names.setVisible(self.kind in {'gltf','blend'} and not (self.add_to_original.isVisible() and self.add_to_original.isChecked()))
         self.note.setText('Motion only, sampled at 30 fps for the same PMX model. Body and finger animation is saved; facial animation and physics are not generated.' if vmd else 'Save the retargeted motion. Each take is saved as a separate file.')
         self.layout().activate()
         self.fit_note()
@@ -59,5 +76,9 @@ class CharacterExportDialog(QDialog):
         self.fit_note()
 
     def options(self):
-        return dict(format=self.format.currentData(),include_mesh=self.format.currentData()=='fbx' and self.mesh.isChecked(),
+        fmt=self.format.currentData()
+        add_to_original=self.add_to_original.isChecked() and self.kind=='gltf' and fmt=='glb'
+        return dict(format=fmt,include_mesh=fmt in ('fbx','glb') and self.mesh.isChecked(),
+                    original_names=self.original_names.isChecked() and not add_to_original and fmt in ('fbx','glb'),
+                    add_to_original=add_to_original,anim_name=self.anim_name.text().strip(),
                     **self.face_export.options())

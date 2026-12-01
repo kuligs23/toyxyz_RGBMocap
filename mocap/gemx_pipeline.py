@@ -144,7 +144,7 @@ def reconstruct(request, cfg):
         if interpolation:
             convert(video, clip, local_start, length, layout='pad', emit=emit)
         else:
-            child = subprocess.run(command, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            child = subprocess.run(command, capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             if child.returncode:
                 raise ValueError('Cannot prepare working video: ' + child.stderr[-1000:].decode('utf-8', 'replace'))
         media = probe(clip)
@@ -165,7 +165,8 @@ def reconstruct(request, cfg):
         from gem.motion.geometry import MotionGeometry
 
         if torch.__version__ != cfg['torch'] or not torch.cuda.is_available():
-            raise RuntimeError('The verified GEM-X CUDA runtime is unavailable. Run Setup_GEMX.cmd.')
+            from .gemx_runtime import NOTICE
+            raise RuntimeError('The verified GEM-X GPU runtime is unavailable. ' + NOTICE)
         torch.set_num_threads(threads)
         free, total = torch.cuda.mem_get_info()
         torch.cuda.set_per_process_memory_fraction(gpu_memory_fraction(free, total))

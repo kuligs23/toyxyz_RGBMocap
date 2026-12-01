@@ -16,7 +16,7 @@ animated fingers. Standard correction, retargeting and FBX controls apply.
 ## Character retargeting
 
 Transfer a reconstructed person's motion to a character without running AI
-inference again. Supported targets are **Mixamo FBX**, **VRM** and **PMX** humanoids. Mixamo FBX can be binary or ASCII, including older FBX 6.1 files.
+inference again. Supported targets are **Mixamo FBX**, **GLB/glTF**, **VRM**, **PMX** humanoids and **Blender `.blend` files**. Mixamo FBX can be binary or ASCII, including older FBX 6.1 files. GLB/glTF characters use Mixamo-style bone names; the common `pelvis` / `thigh_l` / `spine_01` naming convention is recognized and renamed to Mixamo names automatically at import. For a `.blend` file only what is **visible** is used: exactly one visible armature (the character rig) plus the visible meshes in its scene; hidden helpers, metarigs and weight-visualization objects are dropped, as are pose constraints, drivers and old animations, so the result matches what a GLB round-trip would produce.
 
 1. Prepare the source person's motion and apply any contact edits.
 2. Choose **File > Import Character...** and select the character file. It appears
@@ -59,14 +59,121 @@ Hair, clothing and secondary physics are not simulated.
 | --- | --- |
 | **FBX + Include character mesh** | Character mesh, skeleton and animation. |
 | **FBX, mesh unchecked** | Skeleton and animation only. |
+| **GLB + Include character mesh** | Character mesh, skeleton and animation in a single glTF binary file. |
 | **VMD (PMX characters only)** | Body/finger motion sampled at 30 fps for the same PMX model in MMD. Facial animation and physics are not generated. |
+| **Add the motion to a copy of the original file** (glTF imports, GLB) | Default for glTF characters. Saves your source GLB as a new file containing all of its existing animations plus this mocap clip as one extra animation. Your original file is never modified. The exported file keeps the source's own bone names, mesh and rest pose. |
+| **Animation name** (FBX / GLB) | Name given to the mocap animation inside the exported file (default `GEM-X Retarget`). |
+| **Use the character's original bone names** (glTF imports, retarget-only export) | When "Add the motion to a copy of the original file" is off: write bones, vertex groups and the animation back under the source file's names (e.g. `pelvis`, `thigh_l`) instead of the standardized Mixamo names. On by default for glTF characters; uncheck to keep the Mixamo names. |
 
 Separate takes produce separate files. Both FBX options preserve the imported
 character's original bone hierarchy and rest pose separately from its animation;
 the first animation frame does not replace the rest pose. Existing retargeted
 characters can be exported again to use the corrected FBX rest-pose handling.
 
-Known humanoid mappings are automatic; custom bone mapping is not yet available.
+The glTF naming options above rely on the source file's location and name map
+saved at import time. Characters imported before those options existed must be
+re-imported once; if the source file has since been moved or deleted, the export
+fails with a message pointing at the old path.
+
+### Applying mocap to your own rig in Blender (GEM-X Mocap Import add-on)
+
+`tools/gemx_mocap_import.zip` is a versioned Blender add-on that imports a GEM-X
+mocap take directly from the app's retarget stage onto your character rig inside
+your own `.blend` — no GLB/FBX export step, so no importer artifacts.
+
+1. In Blender: **Edit > Preferences > Add-ons > Install from Disk...** and select
+   `tools/gemx_mocap_import.zip`, then enable **GEM-X Mocap Import**.
+2. Film your video in the app, add it to a project and create the mocap data
+   (the retarget stage writes a take folder per character).
+3. Open your character `.blend` in Blender. In the 3D View press **N** and open
+   the **GEM-X** tab — it explains the flow step by step. Click **Import
+   Take...**, then in the file browser open the take folder the app wrote
+   (`projects/<project>/characters/<id>/animation-<hash>/take-0/`) and select
+   the file named `animation.blend` inside it (there is one per take). The bone
+   name map (`gltf-rig.json`) and source fps (`receipt.json`) are read from the
+   same folder automatically.
+
+Result: a new action named `GEM-X Retarget` on your armature (created, or
+replaced if you run the import again), added as a new NLA track that is
+**muted by default** — your existing clips keep playing exactly as before,
+bit for bit. The character follows the captured motion, including the root
+path, so it walks/moves like in the video (uncheck *Copy root* in the panel to
+keep it standing in place instead).
+
+The motion is recorded onto your rig's **control bones**, not its deform
+bones: the add-on solves `root`, `torso`, `hips`, `chest`, `neck`, `head`,
+`shoulder.L/R`, both leg IK chains (`thigh_ik`, `MCH-shin_ik`, `foot_ik`,
+`toe_ik`) *and* both leg FK chains, the arm FK/IK controls, and the ten finger
+masters for every frame of the take. Each of those bones gets its own tracks in
+the Dope Sheet with one editable key per captured frame — select a bone, scrub,
+and you can clean up the animation like any hand-keyed clip (rotate the
+character into the correct orientation, fix feet, adjust arm swings). Your rig's
+own constraint network (FK/IK, foot roll, finger drivers) propagates every
+change to the deform bones and mesh, so the result exports through your normal
+Blender pipeline (FBX/GLB) with no importer artifacts.
+
+The take plays with **legs in IK mode and arms in FK mode** (your rig's slider
+defaults). Both leg control sets are keyed, so flipping the legs to FK keeps
+the mocap pose instead of collapsing to rest; flipping the arms to IK is your
+choice, but the elbow side then depends on the solver's starting position.
+
+The import also adds a second NLA track named `GEM-X Restore`, on top of the
+stack and unmuted. It pins every channel your own animations do not key at its
+original value, so scrubbing through the mocap can never leave stray pose data
+behind: after any solo/scrubbing of the take, your clips play back bit-identical
+to before. Do not delete or mute this track — without it, old clips can pick up
+contaminated state after a mocap scrub (the *Reset Stored Pose* button repairs
+that). Re-importing replaces both tracks cleanly.
+
+To watch the mocap: open the **Dope Sheet** (or the Timeline), find the
+`GEM-X Retarget` track and click its **SOLO** button (the headphones icon next
+to the mute button). Click it again to switch back to your own animations.
+Solo is required, not just un-muting: while soloed, every other NLA clip is
+silenced so its motion cannot mix into the take. (Blender's solo does *not*
+silence the plain action slot — the add-on accounts for that by keying every
+channel your active clip animates, pinned at its original value where the
+solver did not solve one, so nothing from it leaks into the mocap.)
+
+Edge case: if you solo one of your own clips *immediately* after scrubbing the
+take (without playing back in between), it can read stale pose data for that
+switch. Click **Reset Stored Pose** on the GEM-X panel to write the pristine
+values back; with the `GEM-X Restore` track present this is normally never
+needed, since any normal playback re-heals the stored state automatically.
+
+Expected residuals (the add-on verifies these limits during import and aborts
+without keeping anything if they are exceeded): feet stay within ~1.5 cm of
+the capture; the head can be up to ~3.6 cm off on the take's first/last frames
+(GEM-X head tracking has not converged there yet); the spine can deviate up to
+~5.5 cm on extreme boundary frames; knees at extreme leg postures (near-full
+extension ~164–168° bend, or deep tucks) can sit up to ~10.7 cm off while the
+foot is still exactly on target — with a straight or tightly folded leg the knee
+position is hypersensitive, best-effort by nature; thumb
+tips can be up to ~4.5 cm off on extreme hand poses (the finger masters have
+one curl degree of freedom vs the 3D capture); upper-arm twist can deviate up
+to ~50° on extreme frames — that rotation is the rig's free DOF in FK, and a
+hand-keyed clip shows the same convention residual. Everything else lands
+within ~1 cm.
+
+Mocap bone names are mapped to your rig's own bone names automatically from
+the take's rig descriptor (`gltf-rig.json` for glTF characters, `blend-rig.json`
+for `.blend` characters); keyframe times are rescaled from the take's fps
+(read from `receipt.json`, default 30) to your scene's fps so playback speed
+is correct. The scene frame end is extended only if the take is longer than
+the current range (disable with *Fit frame range*). Your rig, meshes and
+existing animations are not modified — nothing from the take file is kept in
+the saved file except the new actions and their NLA tracks. If a bone cannot be
+matched it is skipped and listed in the system console; use the *Name map*
+field (`mocap name:rig name,...`) to override individual mappings for
+differently named rigs. The import runs a self-check (old-clip baseline, mocap
+playback against the written keys, evaluated joints vs the capture, post-scrub
+recovery) and aborts without keeping anything if any check fails. Works on
+Blender 4.x and 5.x (tested against 4.5.11 and 5.3).
+
+The older standalone script `tools/gemx_retarget_import.py` (GLB source) still
+works and is kept for reference; the add-on supersedes it for this workflow.
+
+Known humanoid mappings are automatic; custom bone mapping is available through
+the *Name map* field.
 Files missing required body bones are rejected with a message. The viewport shows
 base-color textures at their original resolution, with simplified lighting rather
 than a full material/physics renderer. Existing characters prepare a texture cache
