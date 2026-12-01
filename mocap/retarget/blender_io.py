@@ -287,13 +287,14 @@ def gltf_common_fps(path,mocap_fps):
 
 def restore_original_names(arm,kind,folder):
     """Rename a glTF/blend character's bones, vertex groups and F-curves back to the
-    names they had in the source file, using the mapping saved at import. No-op otherwise."""
-    if kind not in {'gltf','blend'}:return
+    names they had in the source file, using the mapping saved at import. No-op otherwise.
+    Returns the applied new-to-old rename mapping, or None when nothing was renamed."""
+    if kind not in {'gltf','blend'}:return None
     rig_path=Path(io_path(folder/f'{kind}-rig.json'))
-    if not rig_path.is_file():return
+    if not rig_path.is_file():return None
     rig=json.loads(rig_path.read_text(encoding='utf8'))
     rename=rig.get('rename') or {}
-    if not rename:return
+    if not rename:return None
     inverse={new:old for old,new in rename.items()}
     for new,old in inverse.items():
         bone=arm.data.bones.get(new)
@@ -311,6 +312,7 @@ def restore_original_names(arm,kind,folder):
             if match and match.group(1) in inverse:
                 curve.data_path='pose.bones["%s"]'%inverse[match.group(1)]+curve.data_path[match.end():]
     if rig.get('armature'):arm.name=rig['armature']
+    return inverse
 
 
 def main(args):
@@ -354,6 +356,7 @@ def main(args):
         info=json.loads(Path(io_path(folder/'bake.json')).read_text(encoding='utf8'))
         kind=json.loads(Path(io_path(folder/'import.json')).read_text(encoding='utf8'))['kind']
         add_to_original=bool(options.get('add_to_original')) and kind=='gltf' and fmt=='glb'
+        renamed=None
         if add_to_original:
             # Write a copy of the source file with this motion added as one more animation.
             rig=json.loads(Path(io_path(folder/f'{kind}-rig.json')).read_text(encoding='utf8'))
@@ -363,7 +366,7 @@ def main(args):
             export_fps=gltf_common_fps(source,mocap_fps)
             if export_fps is not None:
                 bpy.context.scene.render.fps=export_fps;bpy.context.scene.render.fps_base=1
-            restore_original_names(arm,kind,folder)
+            renamed=restore_original_names(arm,kind,folder)
             action=arm.animation_data.action if arm.animation_data else None
             if action is None:raise ValueError('This take has no baked animation to add.')
             before=set(bpy.context.scene.objects)
@@ -385,7 +388,7 @@ def main(args):
             for o in bpy.context.scene.objects:
                 if o.name not in canon and o.name.rsplit('.',1)[0] in canon:o.name=o.name.rsplit('.',1)[0]
             arm=src
-        elif options.get('original_names'):restore_original_names(arm,kind,folder)
+        elif options.get('original_names'):renamed=restore_original_names(arm,kind,folder)
         if not add_to_original and options.get('anim_name') and arm.animation_data and arm.animation_data.action:
             arm.animation_data.action.name=(options['anim_name'] or '').strip() or 'GEM-X Retarget'
         if transform is not None:
@@ -417,7 +420,10 @@ def main(args):
             return
         temp=target.with_name('.'+target.stem+'-'+uuid.uuid4().hex+'.partial.fbx')
         try:
-            allowed = set(info['keyed_bones']) | body_dependencies(kind, arm)
+            # keyed_bones are recorded under the Mixamo convention at bake time; if the
+            # export restored source names (or re-imported the original rig), map them back.
+            keyed={renamed.get(n,n) for n in info['keyed_bones']} if renamed else set(info['keyed_bones'])
+            allowed = keyed | body_dependencies(kind, arm)
             with body_only_sampler(arm, allowed), preserve_fbx_specular_tint(kind == 'mixamo' and include_mesh):
                 # Explicit terminal markers keep Blender's Ignore Leaf Bones
                 # option from removing real terminal finger bones.
