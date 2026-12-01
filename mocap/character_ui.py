@@ -187,10 +187,16 @@ class CharacterWorkspace:
         p.setWorkingDirectory(str(ROOT));p.setProcessChannelMode(QProcess.MergedChannels)
         self.busy=True;self.status.setText('Reading character file...');QApplication.processEvents()
         try:
-            p.exec()
+            # Newer PySide6 builds dropped the blocking QProcess.exec entirely, so start and
+            # wait explicitly; pump events while waiting so the window stays responsive.
+            p.start(cmd[0],cmd[1:])
+            if not p.waitForStarted(30_000):
+                QMessageBox.warning(self,'Import Character','Could not start the character scan.');return False
+            while p.state()!=QProcess.NotRunning:
+                p.waitForFinished(50);QApplication.processEvents()
             tail=''.join(bytes(p.readAllStandardOutput()).decode('utf8','replace').splitlines()[-12:])
             complete=scan_out/'complete.json'
-            if p.exitStatus()!=QProcess.ExitedSuccessfully or not complete.is_file():
+            if p.exitCode()!=0 or not complete.is_file():
                 QMessageBox.warning(self,'Import Character','Could not read the character file:\n'+tail.strip());return False
             rows=json.loads(complete.read_text(encoding='utf8'))['armatures']
         finally:
