@@ -820,15 +820,16 @@ def build_workspace(w):
         rows=[]
         for p in recent():
             try:
-                if Path(p).is_dir() and root_for(Path(p))==Path(p).resolve():rows.append(str(Path(p).resolve()))
+                q=Path(p).resolve()
+                if q.is_dir() and root_for(q)==q:rows.append(q)
             except (OSError,ValueError,KeyError):continue
         if not rows:
             action=menu.addAction('No recent projects')
             action.setEnabled(False)
             return
         for path in rows:
-            action=menu.addAction(Path(path).name)
-            action.setToolTip(path)
+            action=menu.addAction(path.name)
+            action.setToolTip(str(path))
             action.triggered.connect(lambda _checked=False, p=path: w.open_project_file(str(p/'project.json')))
     w.recent_projects_menu.aboutToShow.connect(refresh_recent_projects)
     w.import_character_action=file_menu.addAction('Import Character...',w.choose_character)
