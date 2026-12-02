@@ -120,7 +120,7 @@ def _new_action_with_slot(name, slot_name):
 def _fallback_aliases():
     """Original glTF-style bone name -> Mixamo name.
 
-    Mirrors RGB MoCap's mocap/retarget/mapping.py GLTF_ALIASES table; used only
+    Mirrors RGB MoCap's mocap/retarget/mapping.py HUMANOID_ALIASES table; used only
     when the take folder has no gltf-rig.json to provide the exact map.
     """
     d = {

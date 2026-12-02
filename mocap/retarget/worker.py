@@ -41,7 +41,7 @@ def main(args):
             report(f'Exporting character take {i+1}/{len(job["takes"])}')
             folder=Path(job['animation'])/take['folder']
             options=dict(format=job.get('format','fbx'),include_mesh=job.get('include_mesh',True),original_names=bool(job.get('original_names')),
-                         add_to_original=bool(job.get('add_to_original')),anim_name=str(job.get('anim_name') or ''))
+                         anim_name=str(job.get('anim_name') or ''))
             if options['format'] == 'vmd':
                 options['vmd_placement'] = job.get('vmd_placement', 'original')
                 options['vmd_root_bone'] = job.get('vmd_root_bone', 'root')

@@ -28,10 +28,10 @@ def character(args, report):
     asset = args.asset.resolve(strict=True)
     target = args.output.resolve()
     fmt = target.suffix.lower().removeprefix('.')
-    if not asset.is_file() or asset.suffix.lower() not in ('.fbx','.glb','.gltf','.vrm','.pmx'):
-        raise ValueError('Choose an FBX, GLB/glTF, VRM or PMX character asset.')
-    if fmt not in ('fbx','glb','vmd') or target.exists() or not target.parent.is_dir():
-        raise ValueError('Choose a new FBX, GLB or VMD in an existing directory.')
+    if not asset.is_file() or asset.suffix.lower() not in ('.fbx','.vrm','.pmx'):
+        raise ValueError('Choose an FBX, VRM or PMX character asset.')
+    if fmt not in ('fbx','vmd') or target.exists() or not target.parent.is_dir():
+        raise ValueError('Choose a new FBX or VMD in an existing directory.')
     if fmt == 'vmd' and asset.suffix.lower() != '.pmx':
         raise ValueError('VMD export requires a PMX character.')
     placement = args.vmd_placement

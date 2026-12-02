@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import bpy
 import addon_utils
-from .mapping import A, PARENTS, body_mapping, body_trajectory_root, gltf_alias_rename
+from .mapping import A, PARENTS, body_mapping, body_trajectory_root, humanoid_alias_rename
 from .file_paths import io_path, save_blend
 
 
@@ -55,7 +55,7 @@ def _purge_orphans():
 
 def import_character(filename, out):
     Path(io_path(out)).mkdir(parents=True,exist_ok=True)
-    kind={'.fbx':'mixamo','.gltf':'gltf','.glb':'gltf','.vrm':'vrm','.pmx':'pmx','.blend':'blend'}[filename.suffix.lower()]
+    kind={'.fbx':'mixamo','.vrm':'vrm','.pmx':'pmx','.blend':'blend'}[filename.suffix.lower()]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     addons=Path(__file__).resolve().parents[2]/'third_party/character_import'
     sys.path.insert(0,str(addons))
@@ -64,11 +64,6 @@ def import_character(filename, out):
     report('Importing '+filename.name)
     if kind=='mixamo':
         bpy.ops.wm.fbx_import(filepath=str(filename))
-    elif kind=='gltf':
-        # Built-in importer; glTF is metric and Y-up, matching the FBX path's scene units.
-        # Blender 4.5 also creates a bone-shape placeholder mesh in a hidden collection;
-        # disable it so it cannot pollute floor normalization, previews or exports.
-        bpy.ops.import_scene.gltf(filepath=str(filename),disable_bone_shape=True)
     elif kind=='vrm':
         addon_utils.enable('io_scene_vrm',default_set=True,persistent=False)
         bpy.ops.import_scene.vrm(filepath=str(filename))
@@ -90,7 +85,7 @@ def import_character(filename, out):
                     if name:semantic[side+'Thumb'+part]=name
     elif kind=='blend':
         # Open the file as-is and keep only what is visible: the character's rig
-        # and its meshes. glTF/FBX imports cannot carry pose constraints or drivers,
+        # and its meshes. FBX/VRM/PMX imports cannot carry pose constraints or drivers,
         # so drop those too to match the clean skeleton those paths produce.
         bpy.ops.wm.open_mainfile(filepath=io_path(filename),load_ui=False)
         arms=[o for s in bpy.data.scenes for o in s.objects if o.type=='ARMATURE' and o.visible_get()]
@@ -117,8 +112,8 @@ def import_character(filename, out):
     if not arms:raise ValueError('The file contains no armature. Export the character with its skeleton and skin weights.')
     if len(arms)!=1:raise ValueError('Import one humanoid armature per character file (found %d).'%len(arms))
     arm=arms[0]
-    if kind in {'gltf','blend'}:
-        rename=gltf_alias_rename(b.name for b in arm.data.bones)
+    if kind=='blend':
+        rename=humanoid_alias_rename(b.name for b in arm.data.bones)
         if rename:
             report('Renaming %d bones to the Mixamo convention'%len(rename))
             for old,new in rename.items():
@@ -153,7 +148,7 @@ def import_character(filename, out):
     count=sum(len(o.data.vertices) for o in meshes)
     if not 0<count<=1_000_000:raise ValueError('Character preview supports 1 to 1,000,000 vertices.')
     rig=dict(kind=kind,armature=arm.name,semantic=semantic,rename=rename,trajectory_root=trajectory_root,bones=[dict(name=b.name,parent=b.parent.name if b.parent else None) for b in arm.data.bones],meshes=[dict(name=o.name,vertices=len(o.data.vertices)) for o in meshes])
-    if kind in {'gltf','blend'}:rig['source']=str(filename)
+    if kind=='blend':rig['source']=str(filename)
     Path(io_path(out/f'{kind}-rig.json')).write_text(json.dumps(rig,ensure_ascii=False),encoding='utf8')
     np.savez(io_path(out/f'{kind}-canonical.npz'),rest=rest,names=mapping,parents=PARENTS)
     from .blender_geometry import register
@@ -255,41 +250,11 @@ def preview(out,arm,keyed,n):
     frames.flush();del frames
 
 
-def gltf_common_fps(path,mocap_fps):
-    """Integer fps at which every animation time in a glTF file and every mocap frame
-    land on whole frames (Blender's exporter truncates fractional action ranges).
-    None when the file's times are not on a fixed rate, or the mocap rate is not integral."""
-    import math
-    if abs(mocap_fps-round(mocap_fps))>1e-6:return None
-    raw=Path(path).read_bytes()
-    off=12;js=None;binbase=None
-    while off+8<=len(raw):
-        clen,ctype=struct.unpack('<II',raw[off:off+8]);off+=8
-        if ctype==0x4E4F534A:js=json.loads(raw[off:off+clen])
-        elif ctype==0x004E4942:binbase=off
-        off+=clen
-    if not js or binbase is None:return None
-    times=[]
-    for anim in js.get('animations',[]):
-        for sampler in anim.get('samplers',[]):
-            acc=js['accessors'][sampler['input']];bv=js['bufferViews'][acc['bufferView']]
-            fmt={5126:'f',5130:'d'}.get(acc['componentType'])
-            if fmt is None:return None
-            times.extend(struct.unpack_from('<%d%s'%(acc['count'],fmt),raw,binbase+bv['byteOffset']+acc.get('byteOffset',0)))
-    if not times:return None
-    probe=600  # whole-frame for 24/25/30/60 fps authored content
-    scaled=[t*probe for t in times]
-    if any(abs(v-round(v))>1e-3 for v in scaled):return None
-    gcd=probe
-    for v in scaled:gcd=math.gcd(gcd,int(round(v)))
-    return math.lcm(int(round(mocap_fps)),probe//gcd)
-
-
 def restore_original_names(arm,kind,folder):
-    """Rename a glTF/blend character's bones, vertex groups and F-curves back to the
+    """Rename a .blend character's bones, vertex groups and F-curves back to the
     names they had in the source file, using the mapping saved at import. No-op otherwise.
     Returns the applied new-to-old rename mapping, or None when nothing was renamed."""
-    if kind not in {'gltf','blend'}:return None
+    if kind!='blend':return None
     rig_path=Path(io_path(folder/f'{kind}-rig.json'))
     if not rig_path.is_file():return None
     rig=json.loads(rig_path.read_text(encoding='utf8'))
@@ -320,7 +285,7 @@ def main(args):
     if mode=='import':import_character(Path(rest[0]),out)
     elif mode=='textures':
         kind=json.loads(Path(io_path(out/'import.json')).read_text(encoding='utf8'))['kind']
-        if kind not in {'mixamo','gltf','blend','vrm','pmx'}:raise ValueError('Unsupported character kind')
+        if kind not in {'mixamo','blend','vrm','pmx'}:raise ValueError('Unsupported character kind')
         bpy.ops.wm.open_mainfile(filepath=io_path(out/f'{kind}-rest.blend'),load_ui=False)
         from .blender_textures import extract
         extract(out)
@@ -342,7 +307,7 @@ def main(args):
         folder=Path(rest[0]);target=Path(rest[1]);transform=json.loads(rest[2])
         options=json.loads(rest[4]) if len(rest)>4 else {}
         fmt=options.get('format','fbx')
-        if fmt not in {'fbx','glb','vmd'}:raise ValueError('Unsupported character export format')
+        if fmt not in {'fbx','vmd'}:raise ValueError('Unsupported character export format')
         kind=json.loads(Path(io_path(folder/'import.json')).read_text(encoding='utf8'))['kind']
         if fmt=='vmd':
             if kind!='pmx':raise ValueError('VMD export requires a PMX character')
@@ -355,41 +320,9 @@ def main(args):
         arm.name=rest[3]
         info=json.loads(Path(io_path(folder/'bake.json')).read_text(encoding='utf8'))
         kind=json.loads(Path(io_path(folder/'import.json')).read_text(encoding='utf8'))['kind']
-        add_to_original=bool(options.get('add_to_original')) and kind=='gltf' and fmt=='glb'
         renamed=None
-        if add_to_original:
-            # Write a copy of the source file with this motion added as one more animation.
-            rig=json.loads(Path(io_path(folder/f'{kind}-rig.json')).read_text(encoding='utf8'))
-            source=Path(rig.get('source') or '')
-            if not source.is_file():raise ValueError('The original file is no longer at '+str(source)+'. Re-import the character to export into a copy of it.')
-            mocap_fps=float(bpy.context.scene.render.fps*bpy.context.scene.render.fps_base)
-            export_fps=gltf_common_fps(source,mocap_fps)
-            if export_fps is not None:
-                bpy.context.scene.render.fps=export_fps;bpy.context.scene.render.fps_base=1
-            renamed=restore_original_names(arm,kind,folder)
-            action=arm.animation_data.action if arm.animation_data else None
-            if action is None:raise ValueError('This take has no baked animation to add.')
-            before=set(bpy.context.scene.objects)
-            bpy.ops.import_scene.gltf(filepath=str(source),disable_bone_shape=True)
-            src=next(o for o in bpy.context.scene.objects if o not in before and o.type=='ARMATURE')
-            # Remove the retarget rig before binding the action, so the action slot resolves to the source armature.
-            for obj in list(before):bpy.data.objects.remove(obj,do_unlink=True)
-            if rig.get('armature'):src.name=rig['armature']
-            bpy.context.view_layer.update()
-            action.name=(options.get('anim_name') or '').strip() or 'GEM-X Retarget'
-            src.animation_data.action=action
-            if export_fps is not None and export_fps!=mocap_fps:
-                scale=export_fps/mocap_fps
-                for curve in action.fcurves:
-                    for point in curve.keyframe_points:
-                        point.co.x*=scale;point.handle_left.x*=scale;point.handle_right.x*=scale
-            # The import suffixed names that collided with the retarget rig (e.g. mogjun-02.001); restore them.
-            canon={m['name'] for m in rig.get('meshes',[])}|{rig.get('armature')}
-            for o in bpy.context.scene.objects:
-                if o.name not in canon and o.name.rsplit('.',1)[0] in canon:o.name=o.name.rsplit('.',1)[0]
-            arm=src
-        elif options.get('original_names'):renamed=restore_original_names(arm,kind,folder)
-        if not add_to_original and options.get('anim_name') and arm.animation_data and arm.animation_data.action:
+        if options.get('original_names'):renamed=restore_original_names(arm,kind,folder)
+        if options.get('anim_name') and arm.animation_data and arm.animation_data.action:
             arm.animation_data.action.name=(options['anim_name'] or '').strip() or 'GEM-X Retarget'
         if transform is not None:
             C=np.eye(4);C[:3,:3]=A
@@ -402,26 +335,10 @@ def main(args):
         for obj in bpy.context.scene.objects:
             if obj.type in types:obj.select_set(True)
         bpy.context.view_layer.objects.active=arm
-        if fmt=='glb':
-            # Built-in exporter; glTF is Y-up, so the scene transform above applies as-is.
-            n=int(info['frames'])
-            bpy.context.scene.frame_start=1;bpy.context.scene.frame_end=n
-            temp=target.with_name('.'+target.stem+'-'+uuid.uuid4().hex+'.partial.glb')
-            try:
-                # With the original file's animations present, keep each clip's own range.
-                # force_sampling=False: write fcurves as authored instead of re-evaluating
-                # every bone at every frame (Blender 4.5 defaults to sampling; on a 397-bone
-                # rig + long clips that is minutes of single-threaded work for identical motion).
-                bpy.ops.export_scene.gltf(filepath=io_path(temp),use_selection=True,export_format='GLB',
-                    export_animations=True,export_skins=True,export_frame_range=not add_to_original,
-                    export_force_sampling=False)
-                Path(io_path(temp)).replace(io_path(target))
-            finally:Path(io_path(temp)).unlink(missing_ok=True)
-            return
         temp=target.with_name('.'+target.stem+'-'+uuid.uuid4().hex+'.partial.fbx')
         try:
             # keyed_bones are recorded under the Mixamo convention at bake time; if the
-            # export restored source names (or re-imported the original rig), map them back.
+            # export restored source names, map them back.
             keyed={renamed.get(n,n) for n in info['keyed_bones']} if renamed else set(info['keyed_bones'])
             allowed = keyed | body_dependencies(kind, arm)
             with body_only_sampler(arm, allowed), preserve_fbx_specular_tint(kind == 'mixamo' and include_mesh):
