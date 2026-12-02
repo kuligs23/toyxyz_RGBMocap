@@ -158,8 +158,14 @@ class CharacterWorkspace:
         self.sync_characters()
         if len(self.characters)>=8:
             QMessageBox.information(self,'Import Character','Up to 8 characters are supported per project.');return
-        name,_=QFileDialog.getOpenFileName(self,'Import Character','','Humanoid characters (*.fbx *.vrm *.pmx *.blend)')
+        from .local_choices import saved
+        start=saved('character_import_dir') or ''
+        if start and not Path(start).is_dir():start=''
+        name,_=QFileDialog.getOpenFileName(self,'Import Character',start,'Humanoid characters (*.fbx *.vrm *.pmx *.blend)')
         if not name:return
+        from .resource_safety import update
+        try:update({'character_import_dir':str(Path(name).parent)})
+        except (OSError,ValueError):pass
         armatures=None
         if name.lower().endswith('.blend'):
             armatures=self.choose_blend_armatures(name)
