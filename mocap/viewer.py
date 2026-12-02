@@ -43,13 +43,24 @@ class VideoView(QWidget):
         self._source_key = None
         self.timeline_requested_index = 0
         self.show_observations = True
-        self.obscure_video = False
+        self.obscure_video, self.hide_video, self.pixel_block = self.privacy_settings()
         self._obscured_frame = None
+        self._obscured_block = None
         self.projected_overlay = None
         self.actor_color = None
         self.zoom = 1.0
         self.pan = QPointF()
         self._pan_position = None
+
+    @staticmethod
+    def privacy_settings():
+        from .local_choices import saved
+        value = saved('video_privacy') or {}
+        mode = value.get('mode', 'normal')
+        block = value.get('block', 24)
+        if not isinstance(block, int) or not 8 <= block <= 128:
+            block = 24
+        return mode == 'pixelated', mode == 'hidden', block
 
     def reset_view(self):
         self.zoom = 1.0
@@ -245,6 +256,10 @@ class VideoView(QWidget):
             painter.setPen(QColor(theme_color("#afbdd2")))
             painter.drawText(self.rect(), Qt.AlignCenter, "Open a video to begin\nMP4 · MOV · AVI")
             return
+        if self.hide_video:
+            painter.setPen(QColor(theme_color("#afbdd2")))
+            painter.drawText(self.rect(), Qt.AlignCenter, "Video is hidden for privacy")
+            return
         rect = self.image_rect()
         angle=0. if self.external_mode else self.preview_rotation%360
         if angle:
@@ -254,9 +269,10 @@ class VideoView(QWidget):
         offset_x, offset_y = rect.x(), rect.y()
         frame=self.frame
         if self.obscure_video:
-            if self._obscured_frame is None:
-                small=frame.scaled(max(1,frame.width()//24),max(1,frame.height()//24),Qt.IgnoreAspectRatio,Qt.FastTransformation)
+            if self._obscured_frame is None or self._obscured_block!=self.pixel_block:
+                small=frame.scaled(max(1,frame.width()//self.pixel_block),max(1,frame.height()//self.pixel_block),Qt.IgnoreAspectRatio,Qt.FastTransformation)
                 self._obscured_frame=small.scaled(frame.size(),Qt.IgnoreAspectRatio,Qt.FastTransformation)
+                self._obscured_block=self.pixel_block
             frame=self._obscured_frame
         painter.drawImage(rect,frame)
         if self.show_observations and self.boxes is not None and self.index < len(self.boxes):
