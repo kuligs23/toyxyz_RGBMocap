@@ -165,10 +165,18 @@ class CharacterWorkspace:
             armatures=self.choose_blend_armatures(name)
             if armatures is False:return
         jobs=[]
+        taken=set(c['name'] for c in self.characters)
+        def unique_name(base):
+            if base not in taken:return base
+            n=2
+            while '%s (%d)'%(base,n) in taken:n+=1
+            return '%s (%d)'%(base,n)
         for armature in ([None] if armatures is None else armatures):
             ident=uuid.uuid4().hex
             job=dict(mode='import',file=name,output=str(self.character_path(ident+'/asset')),id=ident)
-            if armature:job['armature']=armature;job['name']=armature
+            job['name']=unique_name(armature or Path(name).stem)
+            if armature:job['armature']=armature
+            taken.add(job['name'])
             jobs.append(job)
         self.start_import_jobs(jobs)
 
@@ -229,11 +237,17 @@ class CharacterWorkspace:
             list_widget.addItem(item)
         layout.addWidget(list_widget)
         pick=QHBoxLayout()
-        check_all=QPushButton('Check all')
-        uncheck_all=QPushButton('Uncheck all')
-        check_all.clicked.connect(lambda:[list_widget.item(i).setCheckState(Qt.Checked) for i in range(list_widget.count())])
-        uncheck_all.clicked.connect(lambda:[list_widget.item(i).setCheckState(Qt.Unchecked) for i in range(list_widget.count())])
-        pick.addWidget(check_all);pick.addStretch(1);pick.addWidget(uncheck_all)
+        toggle_all=QPushButton()
+        def sync_toggle_all():
+            all_checked=all(list_widget.item(i).checkState()==Qt.Checked for i in range(list_widget.count()))
+            toggle_all.setText('Uncheck all' if all_checked else 'Check all')
+        def flip_all():
+            target=Qt.Unchecked if toggle_all.text()=='Uncheck all' else Qt.Checked
+            for i in range(list_widget.count()):list_widget.item(i).setCheckState(target)
+        toggle_all.clicked.connect(flip_all)
+        list_widget.itemChanged.connect(sync_toggle_all)
+        sync_toggle_all()
+        pick.addWidget(toggle_all);pick.addStretch(1)
         layout.addLayout(pick)
         buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
         buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject)
