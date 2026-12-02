@@ -3,7 +3,7 @@ import json,os,sys,time,uuid,shutil,codecs
 from pathlib import Path
 import numpy as np
 from PySide6.QtCore import Qt,QProcess,QTimer,QProcessEnvironment
-from PySide6.QtWidgets import QApplication,QFileDialog,QInputDialog,QListWidgetItem,QMenu,QMessageBox
+from PySide6.QtWidgets import QApplication,QDialog,QFileDialog,QLabel,QListWidget,QDialogButtonBox,QListWidgetItem,QMenu,QMessageBox,QVBoxLayout
 from .paths import ROOT,HOME
 from .process_group import kill_group,own_session
 from .storage import atomic_json
@@ -22,6 +22,7 @@ class CharacterWorkspace:
         self.character_loader.failed.connect(lambda key,msg:self.status.setText('Character preview: '+msg))
         self.character_loader.preparing.connect(lambda msg:self.status.setText(msg) if self.character_process is None else None)
         self.character_loader.start()
+        self._pending_imports=[]
         self.character_timer=QTimer(self);self.character_timer.setInterval(500)
         self.character_timer.timeout.connect(self.character_progress)
         self.people_list.characterMenuRequested.connect(self.character_menu)
@@ -157,20 +158,31 @@ class CharacterWorkspace:
         self.sync_characters()
         if len(self.characters)>=8:
             QMessageBox.information(self,'Import Character','Up to 8 characters are supported per project.');return
-        name,_=QFileDialog.getOpenFileName(self,'Import Character','','Humanoid characters (*.fbx *.glb *.gltf *.vrm *.pmx *.blend)')
+        name,_=QFileDialog.getOpenFileName(self,'Import Character','','Humanoid characters (*.fbx *.vrm *.pmx *.blend)')
         if not name:return
-        armature=None
+        armatures=None
         if name.lower().endswith('.blend'):
-            armature=self.choose_blend_armature(name)
-            if armature is False:return
-        ident=uuid.uuid4().hex
-        job=dict(mode='import',file=name,output=str(self.character_path(ident+'/asset')),id=ident)
-        if armature:job['armature']=armature
-        self.start_character_job(job)
+            armatures=self.choose_blend_armatures(name)
+            if armatures is False:return
+        jobs=[]
+        for armature in ([None] if armatures is None else armatures):
+            ident=uuid.uuid4().hex
+            job=dict(mode='import',file=name,output=str(self.character_path(ident+'/asset')),id=ident)
+            if armature:job['armature']=armature;job['name']=armature
+            jobs.append(job)
+        self.start_import_jobs(jobs)
 
-    def choose_blend_armature(self,name):
-        """A .blend may hold several characters; let the user pick one. Returns the chosen
-        armature name, None when the file holds exactly one visible rig, or False to abort."""
+    def start_import_jobs(self,jobs):
+        capacity=8-len(self.characters)
+        if len(jobs)>capacity:
+            QMessageBox.warning(self,'Import Character','Only %d more characters can be imported (maximum 8 per project). Importing the first %d of %d.'%(capacity,capacity,len(jobs)))
+            jobs=jobs[:capacity]
+        self._pending_imports=jobs[1:]
+        self.start_character_job(jobs[0])
+
+    def choose_blend_armatures(self,name):
+        """A .blend may hold several characters; let the user pick one or more. Returns the
+        selected armature names, None when the file holds exactly one visible rig, or False to abort."""
         from .retarget.runtime import blender
         from .runtime_registry import command
         tag=uuid.uuid4().hex
@@ -204,10 +216,26 @@ class CharacterWorkspace:
         if not rows:
             QMessageBox.warning(self,'Import Character','The file has no visible armature. Show the character rig, save the .blend and import it again.');return False
         if len(rows)==1:return None
-        labels=[f"{r['name']} · {r['bones']} bones" for r in rows]
-        text,ok=QInputDialog.getItem(self,'Import Character','This file contains %d visible armatures. Which character should be imported?'%len(rows),labels,0,False)
-        if not ok:return False
-        return rows[labels.index(text)]['name']
+        dialog=QDialog(self);dialog.setWindowTitle('Import Character')
+        layout=QVBoxLayout(dialog)
+        label=QLabel('This file contains %d visible armatures. Select the characters to import:'%len(rows))
+        label.setWordWrap(True);layout.addWidget(label)
+        list_widget=QListWidget()
+        for r in rows:
+            item=QListWidgetItem(f"{r['name']} · {r['bones']} bones")
+            item.setData(Qt.UserRole,r['name'])
+            item.setFlags(item.flags()|Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked)
+            list_widget.addItem(item)
+        layout.addWidget(list_widget)
+        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec()!=QDialog.Accepted:return False
+        selected=[list_widget.item(i).data(Qt.UserRole) for i in range(list_widget.count()) if list_widget.item(i).checkState()==Qt.Checked]
+        if not selected:
+            QMessageBox.information(self,'Import Character','Select at least one armature to import.');return False
+        return selected
 
     def character_sources(self):
         from .motion_tools import result_is_current
@@ -369,7 +397,7 @@ class CharacterWorkspace:
                     changed=result['characters']
                     characters=[*self.characters,*changed]
                 elif mode=='import':
-                    c=dict(id=job['id'],name=Path(job['file']).stem,kind=result['kind'],asset=job['id']+'/asset',visible=True)
+                    c=dict(id=job['id'],name=job.get('name') or Path(job['file']).stem,kind=result['kind'],asset=job['id']+'/asset',visible=True)
                     changed=[c]
                     characters=[*self.characters,c]
                 else:
@@ -391,6 +419,10 @@ class CharacterWorkspace:
             self.status.setText('Character job cancelled.' if self.character_cancelled else 'Character processing failed. See Console.')
             self.log.append(self.character_buffer);self.progress.setRange(0,100);self.progress.setValue(0)
         self.task_info.setText('');self.update_readiness();self.motion_view.update()
+        if job['mode']=='import':
+            if code==0 and complete.is_file() and not self.character_cancelled and saved:
+                if self._pending_imports:self.start_character_job(self._pending_imports.pop(0))
+            else:self._pending_imports=[]
         if job.get('refresh_label'):
             self.next_character_refresh()
 
