@@ -1105,8 +1105,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         camera_background = self.camera_tools.background_options() if keep_current_options else {}
         self.camera_tools.restore_background(camera_background)
         self.workspace_project_loaded(project,manifest)
+        from .project_workspace import root_for
         from .recent_projects import record
-        record(project)
+        try:record(root_for(project, manifest))
+        except (OSError, ValueError, KeyError):pass
         from .project_storage import storage_root
         saved_root=storage_root(project,manifest)
         self.setWindowTitle('RGB MoCap | '+(saved_root.name if saved_root else 'Motion Workspace'))

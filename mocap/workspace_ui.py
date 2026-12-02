@@ -810,13 +810,18 @@ def build_workspace(w):
 
     file_menu = w.menuBar().addMenu("File")
     w.open_actions = [file_menu.addAction("Open Video...", w.choose_video), file_menu.addAction("Open Project...", w.choose_project)]
-    w.recent_projects_menu=file_menu.addMenu("Open Recent")
+    w.recent_projects_menu=file_menu.addMenu("Open Recent Projects")
     def refresh_recent_projects():
         from pathlib import Path
+        from .project_workspace import root_for
         from .recent_projects import recent
         menu=w.recent_projects_menu
         menu.clear()
-        rows=[p for p in recent() if Path(p).is_dir()]
+        rows=[]
+        for p in recent():
+            try:
+                if Path(p).is_dir() and root_for(Path(p))==Path(p).resolve():rows.append(str(Path(p).resolve()))
+            except (OSError,ValueError,KeyError):continue
         if not rows:
             action=menu.addAction('No recent projects')
             action.setEnabled(False)

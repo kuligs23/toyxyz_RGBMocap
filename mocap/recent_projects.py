@@ -12,6 +12,7 @@ def recent():
 
 
 def record(project):
+    if project is None:return
     from .resource_safety import update
     try:
         project = str(Path(project).resolve())
