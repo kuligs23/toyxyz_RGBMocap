@@ -15,7 +15,6 @@ class CharacterExportDialog(QDialog):
         layout=QVBoxLayout(self);form=QFormLayout();layout.addLayout(form)
         self.kind=kind
         self.format=QComboBox();self.format.addItem('FBX (.fbx)','fbx')
-        self.format.addItem('GLB (.glb)','glb')
         if kind=='pmx':self.format.addItem('VMD (.vmd)','vmd')
         form.addRow('Format',self.format)
         self.anim_name=QLineEdit('GEM-X Retarget')
@@ -43,11 +42,8 @@ class CharacterExportDialog(QDialog):
         self.mesh.setToolTip('Checked: save the character mesh and skeleton animation. Unchecked: save only the skeleton and animation.')
         layout.addWidget(self.mesh)
         self.original_names=QCheckBox('Use the character\'s original bone names');self.original_names.setChecked(True)
-        self.original_names.setToolTip('Rename bones back to the names from the source file (glTF imports that use the pelvis/thigh_l convention). Unchecked: keep the standardized Mixamo names.')
+        self.original_names.setToolTip('Rename bones back to the names from the source file. Unchecked: keep the standardized Mixamo names.')
         layout.addWidget(self.original_names)
-        self.add_to_original=QCheckBox('Add the motion to a copy of the original file');self.add_to_original.setChecked(True)
-        self.add_to_original.setToolTip('Saves your source GLB as a new file containing all of its animations plus this mocap clip, under the animation name above. Your original file is never modified.')
-        layout.addWidget(self.add_to_original)
         self.face_export = FaceExportControls()
         layout.addWidget(self.face_export)
         self.note=QLabel();self.note.setWordWrap(True);layout.addWidget(self.note)
@@ -57,9 +53,7 @@ class CharacterExportDialog(QDialog):
         self.defaults_button.clicked.connect(self.reset_defaults)
         self.initial_choices = control_values(self.remembered_controls())
         self.kept_choices=restore(self.remembered_controls(),CHOICES)
-        self.format.currentIndexChanged.connect(self.update_format)
-        self.add_to_original.toggled.connect(self.update_format)
-        self.update_format()
+        self.format.currentIndexChanged.connect(self.update_format);self.update_format()
 
     def accept(self):
         try:remember(self.remembered_controls(),CHOICES,self.kept_choices)
@@ -73,15 +67,13 @@ class CharacterExportDialog(QDialog):
         self.kept_choices.clear()
 
     def remembered_controls(self):
-        return dict(format=self.format,include_mesh=self.mesh,original_names=self.original_names,add_to_original=self.add_to_original,
+        return dict(format=self.format,include_mesh=self.mesh,original_names=self.original_names,
                     vmd_placement=self.vmd_placement,vmd_root_bone=self.vmd_root_bone,**self.face_export.controls())
 
     def update_format(self):
         vmd=self.format.currentData()=='vmd';self.mesh.setVisible(not vmd)
-        self.anim_name.setVisible(self.format.currentData() in ('glb','fbx'))
-        self.add_to_original.setVisible(self.kind=='gltf' and self.format.currentData()=='glb')
-        # Writing into a copy of the source file always uses its own bone names.
-        self.original_names.setVisible(self.kind in {'gltf','blend'} and not (self.add_to_original.isVisible() and self.add_to_original.isChecked()))
+        self.anim_name.setVisible(self.format.currentData()=='fbx')
+        self.original_names.setVisible(self.kind=='blend')
         self.position_label.setVisible(vmd)
         self.vmd_placement.setVisible(vmd)
         self.root_motion_label.setVisible(vmd)
@@ -100,10 +92,9 @@ class CharacterExportDialog(QDialog):
 
     def options(self):
         fmt=self.format.currentData()
-        add_to_original=self.add_to_original.isChecked() and self.kind=='gltf' and fmt=='glb'
-        options=dict(format=fmt,include_mesh=fmt in ('fbx','glb') and self.mesh.isChecked(),
-                     original_names=self.original_names.isChecked() and not add_to_original and fmt in ('fbx','glb'),
-                     add_to_original=add_to_original,anim_name=self.anim_name.text().strip(),
+        options=dict(format=fmt,include_mesh=fmt=='fbx' and self.mesh.isChecked(),
+                     original_names=self.original_names.isChecked() and fmt=='fbx',
+                     anim_name=self.anim_name.text().strip(),
                      **self.face_export.options())
         if fmt=='vmd':
             options['vmd_placement']=self.vmd_placement.currentData()
