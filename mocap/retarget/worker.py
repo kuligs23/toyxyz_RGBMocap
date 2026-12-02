@@ -40,7 +40,7 @@ def main(args):
         for i,(take,target) in enumerate(zip(job['takes'],job['files'])):
             report(f'Exporting character take {i+1}/{len(job["takes"])}')
             folder=Path(job['animation'])/take['folder']
-            options=dict(format=job.get('format','fbx'),include_mesh=job.get('include_mesh',True),original_names=bool(job.get('original_names')),
+            options=dict(format=job.get('format','fbx'),include_mesh=job.get('include_mesh',True),
                          anim_name=str(job.get('anim_name') or ''))
             if options['format'] == 'vmd':
                 options['vmd_placement'] = job.get('vmd_placement', 'original')

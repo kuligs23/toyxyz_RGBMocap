@@ -16,7 +16,7 @@ def finger_mapping(kind, bones, semantic):
         for finger, japanese in digits.items():
             thumb = finger == 'Thumb'
             for segment, part in enumerate(('Proximal', 'Intermediate', 'Distal'), 1):
-                if kind in {'mixamo', 'blend'}:
+                if kind == 'mixamo':
                     target = suffix.get(f'{side}Hand{finger}{segment}')
                 elif kind == 'vrm':
                     digit = 'Little' if finger == 'Pinky' else finger

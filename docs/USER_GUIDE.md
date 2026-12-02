@@ -20,7 +20,7 @@ runtime. It offers optional arm IK and native skeleton FBX. [ViDiHand2 guide](FI
 ## Character retargeting
 
 Transfer a reconstructed person's motion to a character without running AI
-inference again. Supported targets are **Mixamo FBX**, **VRM**, **PMX** humanoids and **Blender `.blend` files**. Mixamo FBX can be binary or ASCII, including older FBX 6.1 files. For a `.blend` file the common `pelvis` / `thigh_l` / `spine_01` naming convention is recognized and renamed to Mixamo names automatically at import; only what is **visible** is used: exactly one visible armature (the character rig) plus the visible meshes in its scene, and hidden helpers, metarigs and weight-visualization objects are dropped, as are pose constraints, drivers and old animations.
+inference again. Supported targets are **Mixamo FBX**, **VRM** and **PMX** humanoids. Mixamo FBX can be binary or ASCII, including older FBX 6.1 files.
 
 1. Prepare the source person's motion and apply any contact edits.
 2. Choose **File > Import Character...** and select the character file. It appears
@@ -81,7 +81,6 @@ Hair, clothing and secondary physics are not simulated.
 | **FBX, mesh unchecked** | Skeleton and animation only. |
 | **VMD (PMX characters only)** | Body/finger motion sampled at 30 fps for the same PMX model in MMD. Facial animation and physics are not generated. |
 | **Animation name** (FBX) | Name given to the mocap animation inside the exported file (default `GEM-X Retarget`). |
-| **Use the character's original bone names** (`.blend` imports) | Write bones, vertex groups and the animation back under the source file's names (e.g. `pelvis`, `thigh_l`) instead of the standardized Mixamo names. On by default for `.blend` characters; uncheck to keep the Mixamo names. |
 
 For a take corrected with **Flat Ground** and **Auto Floor Height**, character
 FBX/VMD export places the estimated floor at world zero using one constant

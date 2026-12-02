@@ -83,7 +83,7 @@ def option_parsers(commands, models, take_flags):
     character = commands.add_parser('character', help='Retarget a take and export animation.')
     project_arg(character)
     take_flags(character)
-    character.add_argument('--asset', type=Path, required=True, help='FBX, VRM, PMX or .blend character.')
+    character.add_argument('--asset', type=Path, required=True, help='FBX, VRM or PMX character.')
     character.add_argument('--output', type=Path, required=True, help='New FBX or VMD output.')
     character.add_argument('--no-mesh', action='store_true')
     character.add_argument('--vmd-placement', choices=('original', 'origin', 'in-place'),
