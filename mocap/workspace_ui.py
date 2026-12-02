@@ -201,6 +201,15 @@ def build_workspace(w):
     overlay.toggled.connect(toggle_overlay)
     w.video_overlay=overlay
     video_header.addWidget(overlay)
+    obscure=QCheckBox("Pixelate video")
+    obscure.setToolTip(tooltip_text('Display the video pixelated so screen recordings do not show the footage. Display only; nothing is changed on disk.'))
+    def toggle_obscure(enabled):
+        w.video_view.obscure_video=enabled
+        if hasattr(w,'camera_tools'):w.camera_tools.canvas.obscure_video=enabled
+        w.video_view.update()
+    obscure.toggled.connect(toggle_obscure)
+    w.video_obscure=obscure
+    video_header.addWidget(obscure)
     from PySide6.QtWidgets import QStackedWidget
     camera_stack=QStackedWidget()
     motion_panel, motion_header = editor("3D Viewport", camera_stack)

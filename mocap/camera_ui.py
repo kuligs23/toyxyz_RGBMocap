@@ -104,7 +104,7 @@ class CameraCanvas(VideoView):
         # the saved projection used to inspect the source/correction overlay.
         matrix=at(camera,view.scene_time,0)
         self.pair=(camera,matrix,intrinsics_at(camera,view.scene_time),list(actors(view)) if ready else [])
-        self.frame=source.frame;self.source_size=source.source_size;self.index=source.index;self.update();source.update()
+        self.frame=source.frame;self._obscured_frame=None;self.source_size=source.source_size;self.index=source.index;self.update();source.update()
     def paintEvent(self,event):
         super().paintEvent(event)
         painter=QPainter(self);painter.setRenderHint(QPainter.Antialiasing)

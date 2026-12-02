@@ -43,6 +43,8 @@ class VideoView(QWidget):
         self._source_key = None
         self.timeline_requested_index = 0
         self.show_observations = True
+        self.obscure_video = False
+        self._obscured_frame = None
         self.projected_overlay = None
         self.actor_color = None
         self.zoom = 1.0
@@ -146,6 +148,7 @@ class VideoView(QWidget):
         self.native_fps = None
         self.native_timing = None
         self.frame = None
+        self._obscured_frame = None
         self.boxes = self.observed = self.keypoints = self.confidence = None
         if self.decoder is None:
             self.decoder = PreviewDecoder(parent=self)
@@ -180,6 +183,7 @@ class VideoView(QWidget):
             decoder.wait()
             decoder.deleteLater()
         self.frame = None
+        self._obscured_frame = None
 
     def closeEvent(self, event):
         self.shutdown()
@@ -192,6 +196,7 @@ class VideoView(QWidget):
                 self._present(index, image)
 
     def set_external_frame(self,image):
+        self._obscured_frame=None
         if image is None:
             if not self.external_mode:return
             self.external_mode=False
@@ -207,6 +212,7 @@ class VideoView(QWidget):
     def _present(self, index, image):
         if self.external_mode:return
         self.index, self.frame = (self.timeline_requested_index if self.timeline_fps else index), image
+        self._obscured_frame = None
         self.update()
         self.frame_presented.emit(self.index)
 
@@ -246,7 +252,13 @@ class VideoView(QWidget):
             painter.translate(rect.center());painter.rotate(angle);rect=QRectF(-w*ratio/2,-h*ratio/2,w*ratio,h*ratio)
         else:ratio = rect.width() / self.source_size[0]
         offset_x, offset_y = rect.x(), rect.y()
-        painter.drawImage(rect, self.frame)
+        frame=self.frame
+        if self.obscure_video:
+            if self._obscured_frame is None:
+                small=frame.scaled(max(1,frame.width()//24),max(1,frame.height()//24),Qt.IgnoreAspectRatio,Qt.FastTransformation)
+                self._obscured_frame=small.scaled(frame.size(),Qt.IgnoreAspectRatio,Qt.FastTransformation)
+            frame=self._obscured_frame
+        painter.drawImage(rect,frame)
         if self.show_observations and self.boxes is not None and self.index < len(self.boxes):
             box = self.boxes[self.index]
             seen = bool(self.observed[self.index])
