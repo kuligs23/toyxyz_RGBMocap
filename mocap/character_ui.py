@@ -3,7 +3,7 @@ import json,os,sys,time,uuid,shutil,codecs
 from pathlib import Path
 import numpy as np
 from PySide6.QtCore import Qt,QProcess,QTimer,QProcessEnvironment
-from PySide6.QtWidgets import QApplication,QDialog,QFileDialog,QLabel,QListWidget,QDialogButtonBox,QListWidgetItem,QMenu,QMessageBox,QVBoxLayout
+from PySide6.QtWidgets import QApplication,QDialog,QFileDialog,QHBoxLayout,QLabel,QListWidget,QDialogButtonBox,QListWidgetItem,QMenu,QMessageBox,QPushButton,QVBoxLayout
 from .paths import ROOT,HOME
 from .process_group import kill_group,own_session
 from .storage import atomic_json
@@ -228,6 +228,13 @@ class CharacterWorkspace:
             item.setCheckState(Qt.Checked)
             list_widget.addItem(item)
         layout.addWidget(list_widget)
+        pick=QHBoxLayout()
+        check_all=QPushButton('Check all')
+        uncheck_all=QPushButton('Uncheck all')
+        check_all.clicked.connect(lambda:[list_widget.item(i).setCheckState(Qt.Checked) for i in range(list_widget.count())])
+        uncheck_all.clicked.connect(lambda:[list_widget.item(i).setCheckState(Qt.Unchecked) for i in range(list_widget.count())])
+        pick.addWidget(check_all);pick.addStretch(1);pick.addWidget(uncheck_all)
+        layout.addLayout(pick)
         buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
         buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
