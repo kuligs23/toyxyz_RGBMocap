@@ -276,36 +276,6 @@ def preview(out,arm,keyed,n):
     frames.flush();del frames
 
 
-def restore_original_names(arm,kind,folder):
-    """Rename a .blend character's bones, vertex groups and F-curves back to the
-    names they had in the source file, using the mapping saved at import. No-op otherwise.
-    Returns the applied new-to-old rename mapping, or None when nothing was renamed."""
-    if kind!='blend':return None
-    rig_path=Path(io_path(folder/f'{kind}-rig.json'))
-    if not rig_path.is_file():return None
-    rig=json.loads(rig_path.read_text(encoding='utf8'))
-    rename=rig.get('rename') or {}
-    if not rename:return None
-    inverse={new:old for old,new in rename.items()}
-    for new,old in inverse.items():
-        bone=arm.data.bones.get(new)
-        if bone is not None:bone.name=old
-    for obj in bpy.context.scene.objects:
-        if obj.type=='MESH':
-            for new,old in inverse.items():
-                group=obj.vertex_groups.get(new)
-                if group is not None:group.name=old
-    import re
-    pattern=re.compile(r'^pose\.bones\["(.+?)"\]')
-    for action in bpy.data.actions:
-        for curve in action.fcurves:
-            match=pattern.match(curve.data_path)
-            if match and match.group(1) in inverse:
-                curve.data_path='pose.bones["%s"]'%inverse[match.group(1)]+curve.data_path[match.end():]
-    if rig.get('armature'):arm.name=rig['armature']
-    return inverse
-
-
 def main(args):
     mode,folder,*rest=args;out=Path(folder)
     if mode=='import':import_character(Path(rest[0]),out,rest[1] if len(rest)>1 else None)
@@ -347,8 +317,6 @@ def main(args):
         arm.name=rest[3]
         info=json.loads(Path(io_path(folder/'bake.json')).read_text(encoding='utf8'))
         kind=json.loads(Path(io_path(folder/'import.json')).read_text(encoding='utf8'))['kind']
-        renamed=None
-        if options.get('original_names'):renamed=restore_original_names(arm,kind,folder)
         if options.get('anim_name') and arm.animation_data and arm.animation_data.action:
             arm.animation_data.action.name=(options['anim_name'] or '').strip() or 'GEM-X Retarget'
         if transform is not None:
@@ -364,10 +332,7 @@ def main(args):
         bpy.context.view_layer.objects.active=arm
         temp=target.with_name('.'+target.stem+'-'+uuid.uuid4().hex+'.partial.fbx')
         try:
-            # keyed_bones are recorded under the Mixamo convention at bake time; if the
-            # export restored source names, map them back.
-            keyed={renamed.get(n,n) for n in info['keyed_bones']} if renamed else set(info['keyed_bones'])
-            allowed = keyed | body_dependencies(kind, arm)
+            allowed = set(info['keyed_bones']) | body_dependencies(kind, arm)
             with body_only_sampler(arm, allowed), preserve_fbx_specular_tint(kind == 'mixamo' and include_mesh):
                 # Explicit terminal markers keep Blender's Ignore Leaf Bones
                 # option from removing real terminal finger bones.

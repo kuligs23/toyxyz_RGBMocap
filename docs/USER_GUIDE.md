@@ -81,7 +81,6 @@ Hair, clothing and secondary physics are not simulated.
 | **FBX, mesh unchecked** | Skeleton and animation only. |
 | **VMD (PMX characters only)** | Body/finger motion sampled at 30 fps for the same PMX model in MMD. Facial animation and physics are not generated. |
 | **Animation name** (FBX) | Name given to the mocap animation inside the exported file (default `GEM-X Retarget`). |
-| **Use the character's original bone names** (`.blend` imports) | Write bones, vertex groups and the animation back under the source file's names (e.g. `pelvis`, `thigh_l`) instead of the standardized Mixamo names. Uncheck to keep the Mixamo names. |
 
 For a take corrected with **Flat Ground** and **Auto Floor Height**, character
 FBX/VMD export places the estimated floor at world zero using one constant
