@@ -44,9 +44,11 @@ https://github.com/user-attachments/assets/3353f5ca-6393-40af-822f-210a77f51003
 ## Install and run
 
 The steps below cover Windows. For the experimental x86-64 Linux AppImage and
-source installation, follow the [Linux support branch guide](https://github.com/toyxyz/toyxyz_RGBMocap/blob/linux_support/docs/LINUX.md).
-The AppImage was tested on WSL 2. For experimental Apple Silicon setup and
-its supported workflows, follow the [macOS support branch guide](https://github.com/toyxyz/toyxyz_RGBMocap/blob/macos_support/docs/MACOS.md).
+source installation, follow [Linux setup and compatibility](docs/LINUX.md);
+the AppImage was tested on WSL 2. **AMD GPU (ROCm)** users should install
+from this branch instead — see [Linux with an AMD GPU](#linux-with-an-amd-gpu-rocm) below.
+For experimental Apple Silicon setup and its supported workflows, follow the
+[macOS support branch guide](https://github.com/toyxyz/toyxyz_RGBMocap/blob/macos_support/docs/MACOS.md).
 
 > [!IMPORTANT]
 > On Windows 11, Smart App Control in **On** mode may block the unsigned private
@@ -95,7 +97,55 @@ remains usable. Rerun `install.cmd` to retry the unavailable support. See
 
 **Linux (experimental):** ExMR, FlowHMR and GVHMR use separate Linux runtime
 profiles. See [Linux setup and compatibility](docs/LINUX.md) for WSL 2,
-system dependencies, and optional feature support.
+system dependencies, and optional feature support; **AMD GPU (ROCm)** users
+of this branch follow the next section instead.
+
+### Linux with an AMD GPU (ROCm)
+
+This branch installs the same pinned runtimes with ROCm 6.3 torch wheels
+instead of CUDA builds; every package version is unchanged, only the wheel
+flavor differs. It was verified end to end on Arch Linux with an AMD Radeon
+RX 7900 XTX and a system ROCm stack, including real inference — see
+[Linux with an AMD GPU](docs/LINUX_AMD.md).
+
+1. Install a working ROCm stack (`rocm-smi` lists your GPU), FFmpeg and
+   FFprobe, and a C++17 compiler with CMake 3.24 or newer. The X11 system
+   libraries are listed in [Linux setup and compatibility](docs/LINUX.md#requirements).
+
+2. Clone this branch into a short, writable folder:
+
+   ```sh
+   git clone --branch linux-amd-rocm https://github.com/kuligs23/toyxyz_RGBMocap.git RGBMoCap
+   cd RGBMoCap
+   ```
+
+3. Prepare the runtimes for ExMR, FlowHMR and GVHMR plus native motion
+   correction:
+
+   ```sh
+   ./install.sh
+   ```
+
+   The installer detects the AMD GPU from `/opt/rocm`, `rocm-smi` or `hipcc`
+   and installs the matching runtime lock; set `RGB_MOCAP_GPU=amd` to force
+   ROCm wheels. For character retargeting, add the pinned Blender with
+   `./install.sh --with-blender`.
+
+4. Start the app:
+
+   ```sh
+   ./RGBMoCap.sh
+   ```
+
+   Keep the console open while the app runs. **Help ▸ Check System** reports
+   the GPU and its HIP runtime version and runs a matmul self-test on the AMD
+   device. Prepare the AI model files separately using **Model Manager**.
+
+GEM-X has a Linux/ROCm setup: after `./install.sh`, run
+`runtime/bin/python3.10 -I -X utf8 -B tools/setup_gemx.py`. To update, merge
+upstream `main` into this branch and rerun `./install.sh`. The full guide —
+including the two fixed ROCm bugs and known limitations (PEAR live capture
+and MAMMA/PromptHMR remain Windows/CUDA) — is [Linux with an AMD GPU](docs/LINUX_AMD.md).
 
 ### Optional model runtimes
 

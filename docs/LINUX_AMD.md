@@ -32,8 +32,8 @@ The installer detects the GPU flavor itself:
 The same rule selects the runtime lock: AMD machines install
 `installer/runtime-lock-linux-amd.json` (rocm6.3 torch, no `nvidia-*` packages,
 `pytorch-triton-rocm` instead of `triton`). The native motion-correction module
-is CPU-only C++ and builds from source on Linux as usual (CMake ≥ 3.15 plus a
-C++17 compiler; FFmpeg must be available for video preparation).
+is CPU-only C++ and builds from source on Linux as usual (CMake 3.24 or newer
+plus a C++17 compiler; FFmpeg must be available for video preparation).
 
 ## Launch
 
