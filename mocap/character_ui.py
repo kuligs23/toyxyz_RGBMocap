@@ -157,7 +157,7 @@ class CharacterWorkspace:
         self.sync_characters()
         if len(self.characters)>=8:
             QMessageBox.information(self,'Import Character','Up to 8 characters are supported per project.');return
-        name,_=QFileDialog.getOpenFileName(self,'Import Character','','Humanoid characters (*.fbx *.glb *.gltf *.vrm *.pmx *.blend)')
+        name,_=QFileDialog.getOpenFileName(self,'Import Character','','Humanoid characters (*.fbx *.vrm *.pmx *.blend)')
         if not name:return
         ident=uuid.uuid4().hex
         self.start_character_job(dict(mode='import',file=name,output=str(self.character_path(ident+'/asset')),id=ident))
