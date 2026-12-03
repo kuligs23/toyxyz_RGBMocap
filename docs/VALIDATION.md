@@ -2,6 +2,19 @@
 
 Historical PEAR results below describe earlier versions. For current real-time tracking, use [RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
 
+## Timeline trim shortcuts on Windows (2026-12-03)
+
+- Qt keyboard checks covered all four shortcuts, per-edge reset, inclusive
+  end selection, and focus in a text field. The trim stayed intact while a job
+  was active or no video was loaded.
+- At 120 fps, a keyboard trim retained the 16-frame minimum and selected the
+  correct source timestamps with a nonzero offset. Both Video track handles
+  still worked by mouse at that rate.
+- The 34-test regression run covered playback, video and audio trim boundaries,
+  Original FPS, and timeline contacts. An existing Windows installation copy
+  ran `update.cmd` and retained its model and project fixtures and installed
+  MoSE3 source.
+
 ## Video trim bounds and source audio
 
 - Windows checks covered MP4 and MKV with audio extending past the video,
@@ -672,6 +685,29 @@ does not promise transparent rebinding after the provider process restarts.
   the 443-frame clip. The worker preserved the previous People result and
   discarded its partial generation. The allocator caps were tested on the
   RTX 5090.
+
+## SAM 3.1 VRAM optimizations (2026-12-02)
+
+- On Windows with an RTX 5090, prepared a fresh SAM 3.1 overlay from the
+  pinned source and wheels on the verified ExMR base runtime. A second setup
+  pass verified and retained the existing overlay.
+- Ran the production Find person worker for ExMR with two marked people in a
+  180-frame 1080p clip, FlowHMR with automatic single-person discovery and
+  GVHMR with a last-frame marker and reverse propagation. Also checked
+  bidirectional Low Memory tracking, reopening an older People project and
+  reusing the result cache. The saved person IDs, boxes and scores matched the
+  pre-optimization observations in all four direct comparisons.
+- Checked missing and stale overlays, a missing checkpoint and a missed
+  marker. Controlled CUDA allocator limits triggered real out-of-memory
+  errors. The supervisor retried in a fresh Low Memory worker. When the retry
+  succeeded, its observations matched the reference. When both attempts ran
+  out of memory, the previous People result was preserved and the incomplete
+  OOM generations were removed.
+- Kept the standard detector batch at four and postprocessed one frame at a
+  time. At 1080p the two-person bidirectional test used 13.09 GiB of peak
+  PyTorch-reserved VRAM, compared with 16.79 GiB before the changes. Smaller
+  detector batches occasionally changed bounding boxes around overlapping
+  people. The VRAM and CUDA checks use this Windows GPU configuration.
 
 ## Resource Safety control (2026-11-03)
 
