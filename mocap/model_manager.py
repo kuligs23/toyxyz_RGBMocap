@@ -138,10 +138,13 @@ def receipt_path(model):
 
 
 def installed_files(model):
-    payload = entry(model.path, HOME)
+    # In-place registrations keep their files outside managed storage.
+    if model.key in MODEL_FILES:
+        return ()
+    payload = entry(model.path, MODELS)
     if payload is None:
         return ()
-    receipt = entry(receipt_path(model), HOME)
+    receipt = entry(receipt_path(model), MODELS)
     return (payload, *((receipt,) if receipt else ()), *linked_entries(model, payload))
 
 
@@ -201,21 +204,21 @@ def recovery_roots(keys, paths):
         if key == 'pear_geometry':
             # Old transactions inventoried only the active managed generation.
             pear = MODELS / 'pear'
-            allowed[pear / 'geometry.json'] = HOME
+            allowed[pear / 'geometry.json'] = MODELS
             for path in paths:
                 if path.is_relative_to(pear):
                     parts = path.relative_to(pear).parts
                     if (len(parts) > 2 and parts[0].startswith('geometry-') and parts[1] == 'assets'
                             and '/'.join(parts[2:]) in GEOMETRY_ASSETS):
-                        allowed[path] = HOME
+                        allowed[path] = MODELS
             continue
         if key in retired:
             from .models import Model
             model = Model(key, key, retired[key], '')
         else:
             model = BY_KEY[key]
-        allowed[model.path] = HOME
-        allowed[receipt_path(model)] = HOME
+        allowed[model.path] = MODELS
+        allowed[receipt_path(model)] = MODELS
         allowed.update(runtime_aliases(model))
     return allowed
 
