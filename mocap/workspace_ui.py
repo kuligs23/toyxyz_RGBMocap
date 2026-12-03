@@ -203,7 +203,7 @@ def build_workspace(w):
     video_header.addWidget(overlay)
     w.video_pixelate=QCheckBox("Pixelate")
     w.video_pixelate.setChecked(w.video_view.obscure_video)
-    w.video_pixelate.setToolTip(tooltip_text('Display the video pixelated so screen recordings do not show the footage. Display only; nothing is changed on disk.'))
+    w.video_pixelate.setToolTip(tooltip_text('Pixelate the Movie Clip, Camera Preview and source thumbnails for screen capture.'))
     w.video_block_size=QSpinBox()
     w.video_block_size.setRange(8,128)
     w.video_block_size.setValue(w.video_view.pixel_block)
@@ -211,17 +211,20 @@ def build_workspace(w):
     w.video_block_size.setEnabled(w.video_view.obscure_video)
     w.video_hidden=QCheckBox("Hide video")
     w.video_hidden.setChecked(w.video_view.hide_video)
-    w.video_hidden.setToolTip(tooltip_text('Replace the video with a privacy notice so screen recordings show nothing of the footage. Display only; nothing is changed on disk.'))
+    w.video_hidden.setToolTip(tooltip_text('Hide source images in the Movie Clip, Camera Preview and thumbnail lists. Export Preview uses the original video and audio.'))
     def apply_video_privacy():
         mode='hidden' if w.video_hidden.isChecked() else ('pixelated' if w.video_pixelate.isChecked() else 'normal')
         block=int(w.video_block_size.value())
-        for view in (w.video_view, getattr(getattr(w,'camera_tools',None),'canvas',None)):
-            if view is not None:
-                view.obscure_video=mode=='pixelated';view.hide_video=mode=='hidden';view.pixel_block=block;view._obscured_frame=None
+        for view in (w.video_view, w.camera_tools.canvas):
+            view.obscure_video = mode == 'pixelated'
+            view.hide_video = mode == 'hidden'
+            view.pixel_block = block
+            view.update()
+        w.refresh_person_thumbnails()
+        w.refresh_mamma_thumbnails()
         from .resource_safety import update
         try:update({'video_privacy':{'mode':mode,'block':block}})
         except (OSError,ValueError):pass
-        w.video_view.update()
     def toggle_pixelate(enabled):
         if enabled and w.video_hidden.isChecked():
             w.video_hidden.blockSignals(True);w.video_hidden.setChecked(False);w.video_hidden.blockSignals(False)
@@ -289,10 +292,10 @@ def build_workspace(w):
         check = QCheckBox(label)
         w.viewport_checks[attribute]=check
         check.setChecked(getattr(w.motion_view, attribute))
-        check.setToolTip(tooltip_text({'show_grid': 'Show the reference grid at height zero. Does not change ground contact.', 'show_correction_floor': 'Show the correction floor height as an orange plane. Display only.', 'show_trajectory': 'Show the path followed by the person.', 'show_foot_locks': '', 'show_names': 'Show each person\'s name above their mesh. Rename people by right-clicking the People list. Display only.', 'show_cameras':'Show saved camera frustums and available camera motion. Display only; does not estimate or refit cameras.'}[attribute]))
+        check.setToolTip(tooltip_text({'show_grid': 'Show the reference grid at height zero. Does not change ground contact.', 'show_correction_floor': 'Show the correction floor height as an orange plane. Display only.', 'show_trajectory': 'Show the path followed by the person.', 'show_foot_locks': '', 'show_names': 'Show each person\'s name above their mesh. Rename people by right-clicking their row in the Track tab. Display only.', 'show_cameras':'Show saved camera frustums and available camera motion. Display only; does not estimate or refit cameras.'}[attribute]))
         if attribute=='show_names':w.name_labels=check
         if attribute=='show_foot_locks':
-            check.setToolTip(tooltip_text('Show active foot and hand contacts as colored discs. Body contacts use red points and floor discs. Expand Body in the timeline to show region names.'))
+            check.setToolTip(tooltip_text('Show active foot and hand contacts as colored discs. Body contacts use red points and floor discs. Display only; does not enable correction.'))
         def toggle(enabled, attr=attribute):
             setattr(w.motion_view, attr, enabled)
             if attr=='show_cameras':w.camera_tools.sync()
@@ -306,6 +309,11 @@ def build_workspace(w):
     viewport_footer.addWidget(w.follow_actor)
     viewport_footer.addStretch()
     motion_panel.layout().addWidget(w.viewport_footer)
+    object_tools = QHBoxLayout()
+    object_tools.setContentsMargins(8, 0, 6, 0)
+    w.build_object_edit_controls(object_tools)
+    object_tools.addStretch()
+    motion_panel.layout().addLayout(object_tools)
     editors.addWidget(video_panel)
     editors.addWidget(motion_panel)
     editors.setSizes([460, 650])
@@ -331,9 +339,12 @@ def build_workspace(w):
         "The thin playhead line does not capture clicks.\n"
         "Wheel: zoom | Shift + wheel or MMB: pan\n\n"
         "Video clip edges: trim the playback and reconstruction range.\n"
+        "[ / ]: set the start / inclusive end at the current frame.\n"
+        "Alt+[ / Alt+]: reset the start / end to the original clip edge.\n"
         "Loop: repeat the clip when enabled. Turn it off to hold the last frame.\n"
         "Frame All: fit the full timeline | Reset Trim: restore the full clip.\n\n"
-        "Left and right foot and hand tracks are always visible.\n"
+        "Select a person for their foot, hand and body tracks.\n"
+        "Select an object for its two hand contact tracks and choose the person under Contact with.\n"
         "Body: the red row combines the 12 body regions. Click it to seek.\n"
         "Use the arrow to the right of Body to expand its tracks, then scroll over them to see more. Ctrl+wheel zooms.\n"
         "In an enabled track, drag empty space to add a lock.\n"
@@ -399,6 +410,16 @@ def build_workspace(w):
     w.clip_label.setMinimumWidth(0)
     w.clip_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
     action_bar.addWidget(w.clip_label, 1)
+    w.object_contact_controls = QWidget(actions)
+    contact_controls = QHBoxLayout(w.object_contact_controls)
+    contact_controls.setContentsMargins(0,0,0,0)
+    contact_controls.addWidget(QLabel('Contact with'))
+    w.object_contact_person = QComboBox()
+    w.object_contact_person.setAccessibleName('Object contact person')
+    w.object_contact_person.currentIndexChanged.connect(w.select_object_contact_person)
+    contact_controls.addWidget(w.object_contact_person)
+    w.object_contact_controls.hide()
+    action_bar.addWidget(w.object_contact_controls)
     w.reset_footlocks_button=button('Reset Locks',w.reset_foot_contacts,action_bar)
     w.reset_footlocks_button.setToolTip(tooltip_text('Restore automatic contact timings for this person. Click Apply Correction to update the motion.'))
     w.timeline_frame_all_button = button("Frame All", w.slider.frame_all, action_bar)
@@ -810,25 +831,22 @@ def build_workspace(w):
 
     file_menu = w.menuBar().addMenu("File")
     w.open_actions = [file_menu.addAction("Open Video...", w.choose_video), file_menu.addAction("Open Project...", w.choose_project)]
-    w.recent_projects_menu=file_menu.addMenu("Open Recent Projects")
+    w.recent_projects_menu = file_menu.addMenu("Open Recent Projects")
+    w.open_actions.append(w.recent_projects_menu.menuAction())
+    w.recent_projects_menu.setToolTipsVisible(True)
+
     def refresh_recent_projects():
-        from pathlib import Path
-        from .project_workspace import root_for
-        from .recent_projects import recent
-        menu=w.recent_projects_menu
+        from .recent_projects import available_projects
+
+        menu = w.recent_projects_menu
         menu.clear()
-        rows=[]
-        for p in recent():
-            try:
-                q=Path(p).resolve()
-                if q.is_dir() and root_for(q)==q:rows.append(q)
-            except (OSError,ValueError,KeyError):continue
+        rows = available_projects()
         if not rows:
-            action=menu.addAction('No recent projects')
+            action = menu.addAction('No recent projects')
             action.setEnabled(False)
             return
         for path in rows:
-            action=menu.addAction(path.name)
+            action = menu.addAction(path.name)
             action.setToolTip(str(path))
             action.triggered.connect(lambda _checked=False, p=path: w.open_project_file(str(p/'project.json')))
     w.recent_projects_menu.aboutToShow.connect(refresh_recent_projects)
@@ -844,7 +862,7 @@ def build_workspace(w):
     w.export_action = file_menu.addAction("Export...", w.save_fbx)
     w.export_action.setToolTip(tooltip_text('Export the displayed motion as FBX, BVH or a portable Blender project. Choose the current take or all takes of checked people when available. MAMMA also offers a whole-scene Blender bundle.'))
     w.export_preview_action = file_menu.addAction('Export Preview...', w.save_preview)
-    w.export_preview_action.setToolTip(tooltip_text('Save the selected input video beside the current 3D viewport as MP4 over the timeline trim. Keeps the current view, visible people/characters and viewport overlays. Includes source audio when available.'))
+    w.export_preview_action.setToolTip(tooltip_text('Save the original input video beside the current 3D viewport as MP4 over the timeline trim. Keeps the current view, visible people/characters and viewport overlays. Includes source audio when available.'))
     w.export_preview_action.setEnabled(False)
     file_menu.addAction("Open Project Folder", w.open_folder)
     file_menu.addSeparator()
@@ -854,7 +872,7 @@ def build_workspace(w):
     help_menu = w.menuBar().addMenu("Help")
     w.check_system_action = help_menu.addAction("Check System", lambda: w.start_jobs([("diagnose", [])]))
     help_menu.addAction("Controls", lambda: QMessageBox.information(w, "Workspace Controls",
-        "Space: Play / Pause\nLeft / Right: Step one frame\nShift + Left / Right: Step one second\nHome / End: First / last frame\n\nViewport: LMB orbit, MMB / RMB pan, wheel zoom\nGizmo: click an axis to align the view\nTimeline: drag video clip edges to trim\nClick the frame ruler or drag the blue frame box to seek\nWheel to zoom; MMB to pan; Reset Trim restores the full clip\nClick ? in the timeline header for editing help.\nPlayback and reconstruction use the selected video clip range.\n\nThe mesh shows the selected motion result.\nFlowHMR and ExMR track fingers directly. GVHMR uses optional HandFlow for finger tracking.\nUse File > Export to choose FBX, BVH or a portable Blender project and save the displayed animation."))
+        "Space: Play / Pause\nLeft / Right: Step one frame\nShift + Left / Right: Step one second\nHome / End: First / last frame\n\nViewport: LMB orbit, MMB / RMB pan, wheel zoom\nGizmo: click an axis to align the view\nTimeline: drag video clip edges to trim\n[ / ]: set the start / inclusive end at the current frame\nAlt+[ / Alt+]: reset the start / end\nClick the frame ruler or drag the blue frame box to seek\nWheel to zoom; MMB to pan; Reset Trim restores the full clip\nClick ? in the timeline header for editing help.\nPlayback and reconstruction use the selected video clip range.\n\nThe mesh shows the selected motion result.\nFlowHMR and ExMR track fingers directly. GVHMR uses optional HandFlow for finger tracking.\nUse File > Export to choose FBX, BVH or a portable Blender project and save the displayed animation."))
 
     menu_help = {
         'Open Video...': 'Choose a video to create motion from.',
